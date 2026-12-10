@@ -1039,15 +1039,28 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     playAt: function (i) { if (androidList[i]) openPlayer(androidList, i); }
   };
 
-  // ---------- app updates (Android): new versions come from GitHub ----------
-  var updating = false;
-  function appVersion() { try { return window.AndroidBridge.appVersion() || 0; } catch (e) { return 0; } }
+  // ---------- app updates (Android + PC): new versions come from GitHub ----------
+  var updating = false, pcCurrent = 0;
+  var canUpdate = PLATFORM === 'pc' || (PLATFORM === 'android' && !!window.AndroidBridge.checkUpdate);
+  function appVersion() {
+    if (PLATFORM === 'pc') return pcCurrent;
+    try { return window.AndroidBridge.appVersion() || 0; } catch (e) { return 0; }
+  }
+  function latestVersion() {
+    if (PLATFORM === 'pc') {
+      return fetch('/api/update/check', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (d) { pcCurrent = d.current; showVersion(); return { versionCode: d.latest, versionName: d.name }; });
+    }
+    return new Promise(function (res, rej) { var id = String(++cbn); cbs[id] = { res: res, rej: rej }; window.AndroidBridge.checkUpdate(id); })
+      .then(function (t) { return JSON.parse(t); });
+  }
+  function showVersion() { var v = appVersion(); $('verLine').textContent = v ? 'Home TV version 1.' + v : ''; }
   function checkUpdate(manual) {
-    if (PLATFORM !== 'android' || !window.AndroidBridge.checkUpdate) return;
+    if (!canUpdate) return;
     if (manual) toast('Checking for a new version…');
-    new Promise(function (res, rej) { var id = String(++cbn); cbs[id] = { res: res, rej: rej }; window.AndroidBridge.checkUpdate(id); })
-      .then(function (t) {
-        var v = JSON.parse(t), cur = appVersion();
+    latestVersion()
+      .then(function (v) {
+        var cur = appVersion();
         if (v.versionCode > cur) {
           $('updateBox').innerHTML = '<button class="updbar focusable" id="updNow"><span class="play">⬆</span><span>New version ' + esc(v.versionName) + ' is ready. Press here to update.</span></button>';
           $('updNow').onclick = startUpdate;
@@ -1063,11 +1076,33 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     updating = true;
     dialog('<h3>⬆ Updating Home TV</h3><p id="updMsg">Downloading the new version…</p><div class="bar"><div id="updBar"></div></div><button class="btn focusable" id="updCancel">Close</button>');
     $('updCancel').onclick = function () { closeDialog(); };
-    window.AndroidBridge.installUpdate();
+    if (PLATFORM === 'pc') pcUpdate(); else window.AndroidBridge.installUpdate();
+  }
+  // PC: the app downloads the new HomeTV.exe, swaps itself and restarts; this window then reloads.
+  function pcUpdate() {
+    var oldVer = null;
+    fetch('/api/version').then(function (r) { return r.text(); }).then(function (t) { oldVer = t; });
+    fetch('/api/update/install', { method: 'POST' }).catch(function () {});
+    var t = setInterval(function () {
+      // the new version is running as soon as the version number changes
+      fetch('/api/version', { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (v) {
+        if (oldVer && v && v !== oldVer) { clearInterval(t); onUpdate('restarting', ''); setTimeout(function () { location.reload(); }, 800); return; }
+        return fetch('/api/update/status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (st) {
+          if (st.state === 'downloading') onUpdate('progress', String(st.pct || 0));
+          else if (st.state === 'restarting') onUpdate('restarting', '');
+          else if (st.state === 'error') { clearInterval(t); onUpdate('error', st.err || ''); }
+        });
+      }).catch(function () { onUpdate('restarting', ''); });
+    }, 600);
   }
   function onUpdate(kind, value) {
     var m = $('updMsg');
     if (kind === 'progress') { if (m) m.textContent = 'Downloading the new version… ' + value + '%'; if ($('updBar')) $('updBar').style.width = value + '%'; return; }
+    if (kind === 'restarting') {
+      if (m) m.innerHTML = 'Installed. Home TV is restarting… this window will refresh by itself.';
+      if ($('updBar')) $('updBar').style.width = '100%';
+      return;
+    }
     updating = false;
     if (kind === 'installing') {
       if (m) m.innerHTML = 'Download finished. On the next screen press <b>Install</b>.<br>Home TV will close and open again with the new version.';
@@ -1078,15 +1113,15 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
         '<button class="btn primary focusable" id="permOk">OK</button>');
       $('permOk').onclick = function () { closeDialog(); };
     } else if (kind === 'error') {
-      dialog('<h3>😕 Update did not work</h3><p>Please check the internet and try again.</p><button class="btn primary focusable" id="updRetry">Try again</button><button class="btn focusable" id="updClose">Close</button>');
+      dialog('<h3>😕 Update did not work</h3><p>' + (value && value.indexOf("can't write") >= 0 ? 'Move HomeTV.exe to your Desktop or Documents folder, open it from there and try again.' : 'Please check the internet and try again.') + '</p><button class="btn primary focusable" id="updRetry">Try again</button><button class="btn focusable" id="updClose">Close</button>');
       $('updRetry').onclick = startUpdate;
       $('updClose').onclick = function () { closeDialog(); };
     }
   }
-  if (PLATFORM === 'android' && window.AndroidBridge.checkUpdate) {
+  if (canUpdate) {
     $('updTop').innerHTML = '<button class="btn focusable" id="updCheck">⟳ Check for update</button>';
     $('updCheck').onclick = function () { checkUpdate(true); };
-    $('verLine').textContent = 'Home TV version 1.' + appVersion();
+    showVersion();
     setTimeout(function () { checkUpdate(false); }, 1500);
   }
 

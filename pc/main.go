@@ -31,7 +31,7 @@ import (
 //go:embed web
 var webFS embed.FS
 
-const version = "4"
+const version = "5"
 
 const (
 	listenAddr = "127.0.0.1:17878"
@@ -55,9 +55,11 @@ var (
 )
 
 func main() {
+	updated := len(os.Args) > 1 && os.Args[1] == "--updated"
+	go removeOldCopy()
 	ln, err := net.Listen("tcp", listenAddr)
 	if err != nil {
-		if runningVersion() == version {
+		if runningVersion() == versionString() {
 			// Same version already running: just open another window.
 			openWindow()
 			return
@@ -87,11 +89,15 @@ func main() {
 	})
 	mux.HandleFunc("/api/ping", func(w http.ResponseWriter, r *http.Request) {
 		touch()
+		pinged.Store(true)
 		io.WriteString(w, "hometv")
 	})
 	mux.HandleFunc("/api/version", func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, version)
+		io.WriteString(w, versionString())
 	})
+	mux.HandleFunc("/api/update/check", updateCheckHandler)
+	mux.HandleFunc("/api/update/install", updateInstallHandler)
+	mux.HandleFunc("/api/update/status", updateStatusHandler)
 	mux.HandleFunc("/api/quit", func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, "bye")
 		go func() { time.Sleep(200 * time.Millisecond); os.Exit(0) }()
@@ -103,7 +109,17 @@ func main() {
 
 	go (&http.Server{Handler: mux}).Serve(ln)
 	touch()
-	openWindow()
+	if updated {
+		// After an update the open window reloads by itself; open one only if it doesn't come back.
+		go func() {
+			time.Sleep(20 * time.Second)
+			if !pinged.Load() {
+				openWindow()
+			}
+		}()
+	} else {
+		openWindow()
+	}
 
 	// Close by itself a little while after the window is closed.
 	for {

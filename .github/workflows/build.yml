@@ -52,7 +52,7 @@ jobs:
       - name: Build HomeTV.exe
         run: |
           rm -rf pc/web && cp -r web pc/web
-          cd pc && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o ../HomeTV-raw.exe . && cd ..
+          cd pc && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w -X main.buildNum=${GITHUB_RUN_NUMBER}" -o ../HomeTV-raw.exe . && cd ..
           mkdir -p /tmp/iconjs && cp tools/seticon.mjs /tmp/iconjs/ && (cd /tmp/iconjs && npm init -y >/dev/null && npm i resedit@2 png-to-ico@2 --silent)
           node /tmp/iconjs/seticon.mjs HomeTV-raw.exe HomeTV.exe tools/icons/ic256.png tools/icons/ic48.png tools/icons/ic32.png tools/icons/ic16.png
       - uses: actions/upload-artifact@v4
