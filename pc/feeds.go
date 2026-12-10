@@ -136,7 +136,8 @@ var (
 	searchTitleRe = regexp.MustCompile(`"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"`)
 	lengthRe      = regexp.MustCompile(`"simpleText":"(\d+(?::\d{2}){1,2})"`)
 	publishedRe   = regexp.MustCompile(`"publishedTimeText":\{"simpleText":"([^"]+)"`)
-	agoRe         = regexp.MustCompile(`(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago`)
+	// "18 hours ago" or the short form "18h ago", "1d ago", "2w ago", "3mo ago"
+	agoRe = regexp.MustCompile(`(\d+)\s*(seconds?|secs?|s|minutes?|mins?|hours?|hrs?|h|days?|d|weeks?|wks?|w|months?|mo|years?|yrs?|y)\s+ago`)
 )
 
 func durationSecs(t string) int {
@@ -156,7 +157,27 @@ func agoSecs(t string) (int, bool) {
 	}
 	v := 0
 	fmt.Sscanf(m[1], "%d", &v)
-	unit := map[string]int{"second": 1, "minute": 60, "hour": 3600, "day": 86400, "week": 7 * 86400, "month": 30 * 86400, "year": 365 * 86400}[m[2]]
+	u := m[2]
+	unit := 0
+	switch {
+	case strings.HasPrefix(u, "mo"):
+		unit = 30 * 86400
+	case strings.HasPrefix(u, "mi"):
+		unit = 60
+	case strings.HasPrefix(u, "s"):
+		unit = 1
+	case strings.HasPrefix(u, "h"):
+		unit = 3600
+	case strings.HasPrefix(u, "d"):
+		unit = 86400
+	case strings.HasPrefix(u, "w"):
+		unit = 7 * 86400
+	case strings.HasPrefix(u, "y"):
+		unit = 365 * 86400
+	}
+	if unit == 0 {
+		return 0, false
+	}
 	return v * unit, true
 }
 
@@ -172,109 +193,14 @@ func dramaEpisodes(ctx context.Context, s feedSource, channelID string) []feedIt
 	} else {
 		fmt.Printf("feed: %s: date-sorted search gave %d (page %d KB)\n", s.Name, len(eps), len(sorted)/1024)
 	}
-	// 2) search inside the channel, then read each episode's real upload date from its own page
+	// 2) search inside the channel (also has dates)
 	cpage := ytGet(ctx, "https://www.youtube.com/channel/"+channelID+"/search?query=episode")
-	cands := parseEpisodes(cpage, s, false)
-	fmt.Printf("feed: %s: channel search page %d KB, %d full-length candidates\n", s.Name, len(cpage)/1024, len(cands))
-	if len(cands) > 25 {
-		cands = cands[:25]
-	}
-	type dated struct {
-		it feedItem
-		t  time.Time
-	}
-	var mu sync.Mutex
-	var out []dated
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, 6)
-	for _, c := range cands {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(c feedItem) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			t, ok := uploadDate(ctx, c.ID)
-			if !ok {
-				fmt.Printf("feed: %s: no date found for %s\n", s.Name, c.ID)
-				return
-			}
-			if time.Since(t) > 21*24*time.Hour {
-				return
-			}
-			c.Pub = t.UTC().Format(time.RFC3339)
-			mu.Lock()
-			out = append(out, dated{c, t})
-			mu.Unlock()
-		}(c)
-	}
-	wg.Wait()
-	fmt.Printf("feed: %s: %d of %d candidates are from the last 3 weeks\n", s.Name, len(out), len(cands))
-	sort.SliceStable(out, func(i, j int) bool { return out[i].t.After(out[j].t) })
-	var res []feedItem
-	for _, d := range out {
-		res = append(res, d.it)
-		if len(res) >= s.Max {
-			break
-		}
-	}
-	return res
-}
-
-var uploadDateRe = regexp.MustCompile(`"(?:publishDate|uploadDate)":"(\d{4}-\d{2}-\d{2}[^"]*)"|itemprop="(?:datePublished|uploadDate)" content="(\d{4}-\d{2}-\d{2}[^"]*)"`)
-
-// uploadDate reads when a video was published, from its own page.
-func uploadDate(ctx context.Context, id string) (time.Time, bool) {
-	page := ytGet(ctx, "https://www.youtube.com/watch?v="+id)
-	m := uploadDateRe.FindStringSubmatch(page)
-	if m == nil {
-		return time.Time{}, false
-	}
-	v := m[1]
-	if v == "" {
-		v = m[2]
-	}
-	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05-07:00", "2006-01-02"} {
-		if t, err := time.Parse(layout, v); err == nil {
-			return t, true
-		}
-	}
-	if len(v) >= 10 {
-		if t, err := time.Parse("2006-01-02", v[:10]); err == nil {
-			return t, true
-		}
-	}
-	return time.Time{}, false
-}
-
-var debugKeysRe = regexp.MustCompile(`"(\w*(?:[Tt]ime|[Dd]ate|[Ll]ength|owner|byline)\w*)":\{"(?:simpleText|runs)":(?:"|\[\{"text":")([^"]{0,40})`)
-
-func debugPage(label, page string) {
-	locs := videoRendRe.FindAllStringSubmatchIndex(page, 5)
-	fmt.Printf("debug %s: videoRenderer=%d lockupViewModel=%d richItem=%d\n", label, len(videoRendRe.FindAllStringIndex(page, -1)),
-		strings.Count(page, `"lockupViewModel"`), strings.Count(page, `"richItemRenderer"`))
-	for i, loc := range locs {
-		end := min(len(page), loc[0]+6000)
-		if i+1 < len(locs) {
-			end = locs[i+1][0]
-		}
-		block := page[loc[0]:end]
-		var keys []string
-		for _, m := range debugKeysRe.FindAllStringSubmatch(block, 12) {
-			keys = append(keys, m[1]+"="+m[2])
-		}
-		t := searchTitleRe.FindStringSubmatch(block)
-		title := ""
-		if t != nil {
-			title = t[1]
-		}
-		fmt.Printf("debug %s #%d: %.60s | %s\n", label, i, title, strings.Join(keys, " ; "))
-	}
+	eps := parseEpisodes(cpage, s, false)
+	fmt.Printf("feed: %s: %d episodes from channel search\n", s.Name, len(eps))
+	return eps
 }
 
 func parseEpisodes(page string, s feedSource, checkOwner bool) []feedItem {
-	if s.Name == "HUM TV" && os.Getenv("FEEDS_DEBUG") != "" {
-		debugPage(fmt.Sprintf("%s owner=%v", s.Name, checkOwner), page)
-	}
 	locs := videoRendRe.FindAllStringSubmatchIndex(page, -1)
 	type ep struct {
 		it  feedItem
@@ -323,13 +249,10 @@ func parseEpisodes(page string, s feedSource, checkOwner bool) []feedItem {
 		if pm := publishedRe.FindStringSubmatch(block); pm != nil {
 			age, dated = agoSecs(pm[1])
 		}
-		if checkOwner && !dated {
+		if !dated {
 			continue
 		}
-		if !dated {
-			age = i // unknown date: keep the search order (dates are looked up afterwards)
-		}
-		if secs < 15*60 || notEpisodeRe.MatchString(title) || dramaClipRe.MatchString(title) || !episodeHintRe.MatchString(title) || (dated && age > 21*86400) {
+		if secs < 15*60 || notEpisodeRe.MatchString(title) || dramaClipRe.MatchString(title) || !episodeHintRe.MatchString(title) || age > 21*86400 {
 			continue
 		}
 		seen[id] = true

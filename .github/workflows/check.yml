@@ -28,7 +28,7 @@ jobs:
         run: |
           rm -rf pc/web && cp -r web pc/web
           cd pc && go build -o ../hometv-check . && cd ..
-          FEEDS_DEBUG=1 ./hometv-check --feeds feeds.json
+          ./hometv-check --feeds feeds.json
           ./hometv-check --check-all status.json web/index.html
       - name: Publish status.json
         env:
