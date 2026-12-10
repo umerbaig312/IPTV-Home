@@ -852,8 +852,8 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   var androidList = [];
   function play(list, idx) {
     var ch = list[idx];
-    if (PLATFORM === 'android' && isYT(ch) && window.AndroidBridge.openYouTube) { openYouTubeApp(list, idx); return; }
-    if (PLATFORM === 'android' && !isYT(ch) && !isRadio(ch)) { playNative(list, idx); return; }
+    // Android: TV channels AND YouTube channels play in the TV player (radio plays in here)
+    if (PLATFORM === 'android' && !isRadio(ch)) { playNative(list, idx); return; }
     openPlayer(list, idx);
   }
   // Android: YouTube channels open in the TV's YouTube app (much lighter than playing them in here)
@@ -958,7 +958,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     if (dir) { for (var k = 0; k < n && isBad(pList[i]); k++) i = (i + dir + n) % n; }
     pIdx = i;
     var ch = pList[pIdx];
-    if (PLATFORM === 'android' && !isYT(ch) && !isRadio(ch)) { // back to the native player
+    if (PLATFORM === 'android' && !isRadio(ch)) { // back to the native player
       var lst = pList; stopVideo(); msg(''); $('player').className = '';
       screen = $('chan').className.indexOf('on') >= 0 ? 'chan' : 'home';
       playNative(lst, i);

@@ -31,6 +31,10 @@ import java.util.concurrent.Executors
  */
 class MainActivity : Activity() {
 
+    companion object {
+        private const val PLAYER_REQUEST = 1
+    }
+
     private lateinit var web: WebView
     private val io = Executors.newFixedThreadPool(6)
     private val main = Handler(Looper.getMainLooper())
@@ -74,23 +78,16 @@ class MainActivity : Activity() {
         web.requestFocus()
     }
 
-    override fun onResume() {
-        super.onResume()
-        val lastJson = PlayerActivity.lastPlayed
-        val report = PlayerActivity.takeReport()
-        if (lastJson != null || report != null) {
-            PlayerActivity.lastPlayed = null
-            web.evaluateJavascript(
-                "window.HomeTV && HomeTV.onPlayerClosed(" + JSONObject.quote(lastJson ?: "") + "," +
-                    JSONObject.quote(report ?: "") + ")", null
-            )
-        }
-        // The native player can't show YouTube: it hands those channels back to the screen.
-        val handoff = PlayerActivity.handoff
-        if (handoff >= 0) {
-            PlayerActivity.handoff = -1
-            web.evaluateJavascript("window.HomeTV && HomeTV.playAt($handoff)", null)
-        }
+    // The player (its own process) reports what was played and what didn't work.
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PLAYER_REQUEST || data == null) return
+        val lastJson = data.getStringExtra("last") ?: ""
+        val report = data.getStringExtra("report") ?: ""
+        web.evaluateJavascript(
+            "window.HomeTV && HomeTV.onPlayerClosed(" + JSONObject.quote(lastJson) + "," + JSONObject.quote(report) + ")", null
+        )
     }
 
     @Deprecated("Deprecated in Java")
@@ -215,20 +212,13 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun play(json: String, index: Int) {
-            val arr = JSONArray(json)
-            val list = ArrayList<PlayerActivity.Channel>()
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                list.add(
-                    PlayerActivity.Channel(
-                        o.optString("name"), o.optString("url"), o.optString("logo"),
-                        o.optString("ua"), o.optString("ref")
-                    )
-                )
-            }
             main.post {
-                PlayerActivity.channels = list
-                startActivity(Intent(this@MainActivity, PlayerActivity::class.java).putExtra("index", index))
+                val file = PlayerActivity.writeList(this@MainActivity, json)
+                @Suppress("DEPRECATION")
+                startActivityForResult(
+                    Intent(this@MainActivity, PlayerActivity::class.java).putExtra("file", file).putExtra("index", index),
+                    PLAYER_REQUEST
+                )
             }
         }
     }

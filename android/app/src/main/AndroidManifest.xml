@@ -32,6 +32,7 @@
 
         <activity
             android:name=".PlayerActivity"
+            android:process=":player"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:screenOrientation="sensorLandscape"

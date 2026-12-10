@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YouTube</title>
+<!-- Used only by the Android app's player: YouTube's official player, nothing else on the page (keeps memory low). -->
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p{width:100%;height:100%}</style>
+</head>
+<body>
+<div id="p"></div>
+<script>
+var player = null, ready = false;
+function onYouTubeIframeAPIReady() {
+  player = new YT.Player('p', {
+    width: '100%', height: '100%',
+    playerVars: { autoplay: 1, controls: 0, rel: 0, playsinline: 1, modestbranding: 1, iv_load_policy: 3, fs: 0, disablekb: 1, origin: location.origin },
+    events: {
+      onReady: function () { ready = true; YtBridge.ready(); },
+      onStateChange: function (e) { YtBridge.state(e.data); },
+      onError: function (e) { YtBridge.error(e.data); }
+    }
+  });
+}
+function loadVid(id) { if (ready) player.loadVideoById(id); }
+function stopVideo() { if (ready) player.stopVideo(); }
+function pauseVideo() { if (ready) player.pauseVideo(); }
+function togglePlay() { if (!ready) return; if (player.getPlayerState() === 1) player.pauseVideo(); else player.playVideo(); }
+</script>
+<script src="https://www.youtube.com/iframe_api"></script>
+</body>
+</html>
