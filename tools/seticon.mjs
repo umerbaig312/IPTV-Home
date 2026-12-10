@@ -1,0 +1,16 @@
+import fs from 'fs';
+import * as ResEdit from 'resedit';
+import pngToIco from 'png-to-ico';
+const [,, inExe, outExe, ...pngs] = process.argv;
+const ico = await pngToIco(pngs);
+const exe = ResEdit.NtExecutable.from(fs.readFileSync(inExe));
+const res = ResEdit.NtExecutableResource.from(exe);
+const iconFile = ResEdit.Data.IconFile.from(ico);
+ResEdit.Resource.IconGroupEntry.replaceIconsForResource(res.entries, 1, 1033, iconFile.icons.map(i => i.data));
+const vi = ResEdit.Resource.VersionInfo.createEmpty();
+vi.setFileVersion(1,0,0,0); vi.setProductVersion(1,0,0,0);
+vi.setStringValues({lang:1033, codepage:1200}, {FileDescription:'Home TV', ProductName:'Home TV', OriginalFilename:'HomeTV.exe', CompanyName:'Home'});
+vi.outputToResourceEntries(res.entries);
+res.outputResource(exe);
+fs.writeFileSync(outExe, Buffer.from(exe.generate()));
+console.log('ok', outExe);
