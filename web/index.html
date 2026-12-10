@@ -155,8 +155,10 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   <div id="updateBox"></div>
   <div id="continueBox"></div>
   <div id="favBox"></div>
-  <h2>Channel lists</h2>
+  <h2>📡 Live TV</h2>
   <div id="listGrid" class="grid big"></div>
+  <h2>🎬 Watch anytime <small style="font-weight:normal;color:#9aa6c7;font-size:17px">full episodes, recipes and highlights from the official channels</small></h2>
+  <div id="vodGrid" class="grid big"></div>
   <div class="hint" id="verLine" style="margin-top:30px"></div>
 </div>
 
@@ -217,12 +219,12 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     return { name: name, group: group, url: 'yt:' + handles + '|' + (q || name + ' live') + '|' + (owner === undefined ? name : owner), logo: '', ua: '', ref: '', q: 0 };
   }
   var YT_PK = [
-    // drama, cooking and sports channels: shown only while they are live on YouTube
-    yt('ARY Digital (Live)', 'Dramas', '@ARYDigitalasia', 'ARY Digital', 'ARY Digital live'),
-    yt('HUM TV (Live)', 'Dramas', '@HUMTVPakistan', 'HUM TV', 'HUM TV live'),
-    yt('Geo Entertainment (Live)', 'Dramas', '@HarPalGeo', 'HAR PAL GEO', 'Geo Entertainment live'),
-    yt('Green Entertainment (Live)', 'Dramas', '@GreenTVEntertainment', 'Green TV Entertainment', 'Green Entertainment live'),
-    yt('PTV Home (Live)', 'Dramas', '@PTVHomeOfficial', 'PTV Home', 'PTV Home live'),
+    // entertainment, cooking and sports channels: shown only while they are live on YouTube
+    yt('ARY Digital (Live)', 'Entertainment', '@ARYDigitalasia', 'ARY Digital', 'ARY Digital live'),
+    yt('HUM TV (Live)', 'Entertainment', '@HUMTVPakistan', 'HUM TV', 'HUM TV live'),
+    yt('Geo Entertainment (Live)', 'Entertainment', '@HarPalGeo', 'HAR PAL GEO', 'Geo Entertainment live'),
+    yt('Green Entertainment (Live)', 'Entertainment', '@GreenTVEntertainment', 'Green TV Entertainment', 'Green Entertainment live'),
+    yt('PTV Home (Live)', 'Entertainment', '@PTVHomeOfficial', 'PTV Home', 'PTV Home live'),
     yt('Masala TV (Live)', 'Cooking', '@MasalaTVRecipes', 'Masala TV', 'Masala TV live'),
     yt('PTV Sports (Live)', 'Sports', '@PTVSportsOfficial', 'PTV Sports', 'PTV Sports live'),
     yt('A Sports (Live)', 'Sports', '@ASportsHD', 'A Sports', 'A Sports live'),
@@ -343,16 +345,33 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     if (PLATFORM === 'web') return;
     fetchText(FEEDS_URL).then(function (t) {
       var d = JSON.parse(t);
-      if (d && d.items) { feeds = { t: d.t || 0, items: d.items }; save('feeds', feeds); }
+      if (d && d.items) { feeds = { t: d.t || 0, items: d.items }; save('feeds', feeds); if (screen === 'home') renderHome(); }
     }).catch(function () {});
   }
-  function feedChannels(tab) {
+  // videos of one kind (Dramas / Cooking / Sports), newest first, grouped by channel
+  function feedVideos(kind) {
     var out = [];
     (feeds.items || []).forEach(function (v) {
-      if (v.tab !== tab) return;
-      out.push({ name: v.title, sub: v.ch, url: 'ytv:' + v.id, logo: 'https://i.ytimg.com/vi/' + v.id + '/mqdefault.jpg', ua: '', ref: '', q: 0, group: v.group });
+      if (v.group !== kind) return;
+      out.push({ name: v.title, sub: v.ch, url: 'ytv:' + v.id, logo: 'https://i.ytimg.com/vi/' + v.id + '/mqdefault.jpg', ua: '', ref: '', q: 0, group: v.ch });
     });
     return out;
+  }
+  var VOD_LISTS = [
+    { id: 'vod-dramas', vod: 'Dramas', icon: '🎭', name: 'Dramas', ct: 'Latest full episodes', color: '#8a1f3d' },
+    { id: 'vod-cooking', vod: 'Cooking', icon: '🍳', name: 'Cooking', ct: 'Latest recipes', color: '#b3561b' },
+    { id: 'vod-sports', vod: 'Sports', icon: '🏏', name: 'Cricket & Sports', ct: 'Highlights', color: '#1d7a7a' }
+  ];
+  function openVod(V) {
+    openList({
+      id: V.id, vod: V.vod, icon: V.icon, name: V.name, url: 'vod:' + V.vod,
+      loader: function () {
+        var list = feedVideos(V.vod);
+        if (list.length) return Promise.resolve(list);
+        // first start: the file may still be downloading
+        return fetchText(FEEDS_URL).then(function (t) { var d = JSON.parse(t); feeds = { t: d.t || 0, items: d.items || [] }; save('feeds', feeds); return feedVideos(V.vod); });
+      }
+    });
   }
   var canYT = PLATFORM === 'pc' || (PLATFORM === 'android' && !!window.AndroidBridge.resolveYT);
 
@@ -400,7 +419,8 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   // ---------- helpers ----------
   function $(id) { return document.getElementById(id); }
   function nCh(n) {
-    var r = curList && curList.radio;
+    var r = curList && curList.radio, v = curList && curList.vod;
+    if (v) return n + (n === 1 ? ' video' : ' videos');
     return n + (n === 1 ? (r ? ' station' : ' channel') : (r ? ' stations' : ' channels'));
   }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -574,7 +594,14 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   function lineSoon() { if (!lineT) lineT = setTimeout(function () { lineT = null; renderCheckLine(); }, 400); }
   function renderCheckLine() {
     var box = $('checkLine');
-    if ((!canCheck && !sharedFresh()) || screen !== 'chan' || !curChannels.length || (curList && curList.radio && !canCheck)) { box.innerHTML = ''; return; }
+    if ((!canCheck && !sharedFresh()) || screen !== 'chan' || !curChannels.length || (curList && curList.radio && !canCheck) || (curList && curList.vod)) {
+      box.innerHTML = '';
+      if (curList && curList.vod && feeds.t) {
+        var hrs = Math.max(0, Math.round((Date.now() / 1000 - feeds.t) / 3600));
+        box.innerHTML = '<span>🕒 updated ' + (hrs < 1 ? 'less than an hour' : hrs + (hrs === 1 ? ' hour' : ' hours')) + ' ago · newest first</span>';
+      }
+      return;
+    }
     if (groups && curGroup === null && !$('search').value) {
       updateGroupCounts();
       $('chanTitle').innerHTML = iconHtml(curList) + ' ' + esc(curList.name) + ' <small>' + nCh(groupCount('')) + '</small>';
@@ -657,6 +684,14 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     }
     $('addList').onclick = showAddList;
     $('radioBtn').onclick = openRadio;
+    var vh = '';
+    VOD_LISTS.forEach(function (V, i) {
+      var n = feedVideos(V.vod).length;
+      vh += '<button class="card focusable" data-vod="' + i + '" style="background:' + V.color + '"><span class="ico">' + V.icon + '</span><span class="nm">' + esc(V.name) + '</span><span class="ct">' + esc(V.ct) + (n ? ' · ' + n + ' videos' : '') + '</span></button>';
+    });
+    $('vodGrid').innerHTML = vh;
+    var vb = $('vodGrid').querySelectorAll('[data-vod]');
+    for (var vi = 0; vi < vb.length; vi++) vb[vi].onclick = function () { openVod(VOD_LISTS[+this.getAttribute('data-vod')]); };
   }
 
   // ---------- CHANNEL LIST ----------
@@ -665,7 +700,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   var PAGE = 120;
   function openList(L) {
     curList = L; curChannels = []; curGroup = null; groups = null; radioMode = !!L.radio;
-    $('search').placeholder = L.radio ? '🔍 Search station…' : '🔍 Search channel…';
+    $('search').placeholder = L.radio ? '🔍 Search station…' : L.vod ? '🔍 Search drama, recipe…' : '🔍 Search channel…';
     $('chanTitle').innerHTML = iconHtml(L) + ' ' + esc(L.name);
     $('search').value = '';
     $('chanBody').innerHTML = '<div class="status"><div class="spinner"></div>Loading channels…</div>';
@@ -690,8 +725,8 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     }).then(function (ch) {
       if (curList !== L) return;
       if (canYT) {
-        if (L.id === 'pk') ch = YT_PK.concat(feedChannels('pk'), ch);
-        else if (L.id === 'in') ch = YT_IN.concat(feedChannels('in'), ch);
+        if (L.id === 'pk') ch = YT_PK.concat(ch);
+        else if (L.id === 'in') ch = YT_IN.concat(ch);
         else if (L.id === 'all') ch = YT_PK.concat(YT_IN, ch);
       }
       curChannels = ch;
@@ -703,7 +738,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
         if (!gmap[g]) { gmap[g] = 0; order.push(g); } gmap[g]++;
       }
       var lastOnes = { 'Other': 1, 'More stations': 1 };
-      var firstOnes = ['Dramas', 'News', 'Cooking', 'Sports', 'Religious'];
+      var firstOnes = L.vod ? [] : ['News', 'Entertainment', 'Sports', 'Cooking', 'Religious'];
       order.sort(function (a, b) {
         var fa = firstOnes.indexOf(a), fb = firstOnes.indexOf(b);
         if (fa >= 0 || fb >= 0) return (fa < 0 ? 99 : fa) - (fb < 0 ? 99 : fb);
@@ -792,10 +827,10 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     $('chanTitle').innerHTML = iconHtml(curList) + ' ' + esc(curList.name) + ' <small>' + nCh(groupCount('')) + '</small>';
     $('chanHint').textContent = 'Choose a category, or search for a channel above.';
     var h = '<div class="grid big">';
-    h += '<button class="card focusable" data-g="" style="background:#2b3a6b"><span class="ico">' + (curList.radio ? '📻' : '📺') + '</span><span class="nm">Show all</span><span class="ct"></span></button>';
+    h += '<button class="card focusable" data-g="" style="background:#2b3a6b"><span class="ico">' + (curList.radio ? '📻' : curList.vod ? (curList.icon || '🎬') : '📺') + '</span><span class="nm">' + (curList.vod ? 'Show all, newest first' : 'Show all') + '</span><span class="ct"></span></button>';
     for (var i = 0; i < groups.length; i++) {
       var g = groups[i];
-      h += '<button class="card focusable" data-g="' + esc(g) + '" style="background:' + COLORS[i % COLORS.length] + '"><span class="ico">' + (GROUP_ICONS[g] || '📺') + '</span><span class="nm">' + esc(g) + '</span><span class="ct"></span></button>';
+      h += '<button class="card focusable" data-g="' + esc(g) + '" style="background:' + COLORS[i % COLORS.length] + '"><span class="ico">' + (GROUP_ICONS[g] || (curList.vod ? (curList.icon || '📺') : '📺')) + '</span><span class="nm">' + esc(g) + '</span><span class="ct"></span></button>';
     }
     $('chanBody').innerHTML = h + '</div>';
     var els = $('chanBody').querySelectorAll('[data-g]');
@@ -823,7 +858,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   function renderChannels(arr) {
     var sub = curGroup && curGroup !== '*' ? ' · ' + esc(curGroup) : '';
     $('chanHint').textContent = PLATFORM === 'android'
-      ? 'Press OK to ' + (curList && curList.radio ? 'listen' : 'watch') + '. Hold OK (or tap ☆) to add to Favourites.'
+      ? 'Press OK to ' + (curList && curList.radio ? 'listen' : 'watch') + '. Hold OK (or tap ☆) to add to Favourites.' + (curList && curList.vod ? ' While watching, ◀ ▶ jump 15 seconds.' : '')
       : 'Click a ' + (curList && curList.radio ? 'station to listen' : 'channel to watch') + '. Click ☆ to add it to Favourites.';
     enqueue(arr, true);
     if (!showBroken) arr = arr.filter(function (c) { return !isBad(c); });
