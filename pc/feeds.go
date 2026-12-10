@@ -163,7 +163,16 @@ func agoSecs(t string) (int, bool) {
 // mostly clips. Instead, search inside the channel for "episode" and keep only full-length
 // videos (15+ minutes) from the last 3 weeks, newest first.
 func dramaEpisodes(ctx context.Context, s feedSource, channelID string) []feedItem {
-	page := ytGet(ctx, "https://www.youtube.com/channel/"+channelID+"/search?query=episode")
+	// 1) YouTube search sorted by upload date: newest first, with dates; only the official channel's videos
+	sorted := ytGet(ctx, "https://www.youtube.com/results?search_query="+url.QueryEscape(s.Name+" episode")+"&sp=CAI%253D")
+	if eps := parseEpisodes(sorted, s, true); len(eps) >= 3 {
+		return eps
+	}
+	// 2) search inside the channel (no reliable dates)
+	return parseEpisodes(ytGet(ctx, "https://www.youtube.com/channel/"+channelID+"/search?query=episode"), s, false)
+}
+
+func parseEpisodes(page string, s feedSource, checkOwner bool) []feedItem {
 	locs := videoRendRe.FindAllStringSubmatchIndex(page, -1)
 	type ep struct {
 		it  feedItem
@@ -181,6 +190,19 @@ func dramaEpisodes(ctx context.Context, s feedSource, channelID string) []feedIt
 		if seen[id] {
 			continue
 		}
+		if checkOwner {
+			om := ownerTextRe.FindStringSubmatch(block)
+			if om == nil {
+				continue
+			}
+			var owner string
+			if json.Unmarshal([]byte(`"`+om[1]+`"`), &owner) != nil {
+				owner = om[1]
+			}
+			if !sameChannel(owner, s.Name) {
+				continue
+			}
+		}
 		tm := searchTitleRe.FindStringSubmatch(block)
 		if tm == nil {
 			continue
@@ -195,11 +217,17 @@ func dramaEpisodes(ctx context.Context, s feedSource, channelID string) []feedIt
 				secs = durationSecs(lm[1])
 			}
 		}
-		age := 0
+		age, dated := 0, false
 		if pm := publishedRe.FindStringSubmatch(block); pm != nil {
-			age, _ = agoSecs(pm[1])
+			age, dated = agoSecs(pm[1])
 		}
-		if secs < 15*60 || notEpisodeRe.MatchString(title) || age > 21*86400 {
+		if checkOwner && !dated {
+			continue
+		}
+		if !dated {
+			age = 30 * 86400 // unknown date: keep, but after the dated ones
+		}
+		if secs < 15*60 || notEpisodeRe.MatchString(title) || (dated && age > 21*86400) {
 			continue
 		}
 		seen[id] = true
