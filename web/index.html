@@ -955,7 +955,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     setTimeout(function () {
       var f = focusables(root);
       var pick = null;
-      for (var i = 0; i < f.length; i++) if (f[i].tagName !== 'INPUT' && f[i].id !== 'chanBack' && f[i].id !== 'updCheck' && f[i].id !== 'contBtn') { pick = f[i]; break; }
+      for (var i = 0; i < f.length; i++) if (f[i].tagName !== 'INPUT' && f[i].id !== 'chanBack' && f[i].id !== 'updCheck') { pick = f[i]; break; }
       if (pick || f[0]) (pick || f[0]).focus();
     }, 30);
   }
