@@ -168,8 +168,71 @@ func dramaEpisodes(ctx context.Context, s feedSource, channelID string) []feedIt
 	if eps := parseEpisodes(sorted, s, true); len(eps) >= 3 {
 		return eps
 	}
-	// 2) search inside the channel (no reliable dates)
-	return parseEpisodes(ytGet(ctx, "https://www.youtube.com/channel/"+channelID+"/search?query=episode"), s, false)
+	// 2) search inside the channel, then read each episode's real upload date from its own page
+	cands := parseEpisodes(ytGet(ctx, "https://www.youtube.com/channel/"+channelID+"/search?query=episode"), s, false)
+	if len(cands) > 25 {
+		cands = cands[:25]
+	}
+	type dated struct {
+		it feedItem
+		t  time.Time
+	}
+	var mu sync.Mutex
+	var out []dated
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 6)
+	for _, c := range cands {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(c feedItem) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			t, ok := uploadDate(ctx, c.ID)
+			if !ok || time.Since(t) > 21*24*time.Hour {
+				return
+			}
+			c.Pub = t.UTC().Format(time.RFC3339)
+			mu.Lock()
+			out = append(out, dated{c, t})
+			mu.Unlock()
+		}(c)
+	}
+	wg.Wait()
+	sort.SliceStable(out, func(i, j int) bool { return out[i].t.After(out[j].t) })
+	var res []feedItem
+	for _, d := range out {
+		res = append(res, d.it)
+		if len(res) >= s.Max {
+			break
+		}
+	}
+	return res
+}
+
+var uploadDateRe = regexp.MustCompile(`"(?:publishDate|uploadDate)":"(\d{4}-\d{2}-\d{2}[^"]*)"|itemprop="(?:datePublished|uploadDate)" content="(\d{4}-\d{2}-\d{2}[^"]*)"`)
+
+// uploadDate reads when a video was published, from its own page.
+func uploadDate(ctx context.Context, id string) (time.Time, bool) {
+	page := ytGet(ctx, "https://www.youtube.com/watch?v="+id)
+	m := uploadDateRe.FindStringSubmatch(page)
+	if m == nil {
+		return time.Time{}, false
+	}
+	v := m[1]
+	if v == "" {
+		v = m[2]
+	}
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05-07:00", "2006-01-02"} {
+		if t, err := time.Parse(layout, v); err == nil {
+			return t, true
+		}
+	}
+	if len(v) >= 10 {
+		if t, err := time.Parse("2006-01-02", v[:10]); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
 }
 
 func parseEpisodes(page string, s feedSource, checkOwner bool) []feedItem {
@@ -225,7 +288,7 @@ func parseEpisodes(page string, s feedSource, checkOwner bool) []feedItem {
 			continue
 		}
 		if !dated {
-			age = 30 * 86400 // unknown date: keep, but after the dated ones
+			age = i // unknown date: keep the search order (dates are looked up afterwards)
 		}
 		if secs < 15*60 || notEpisodeRe.MatchString(title) || (dated && age > 21*86400) {
 			continue
@@ -298,7 +361,7 @@ func buildFeeds(outPath string) {
 		go func(s feedSource) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 			defer cancel()
 			id := findChannelID(ctx, s)
 			if id == "" {
