@@ -72,6 +72,22 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
 .updbar .play{font-size:40px;margin-right:16px}
 .bar{height:16px;background:#0f1630;border-radius:8px;overflow:hidden;margin:6px 0 18px}
 .bar div{height:100%;width:0;background:#2f6bff;transition:width .3s}
+#radioCard{position:absolute;top:0;left:0;right:0;bottom:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 40%,#1e2a55,#05070f 70%);text-align:center;padding:20px}
+#player.radio #radioCard{display:flex}
+#player.radio #radioCard{bottom:56px} /* keep the volume bar visible */
+#player.radio #pmsg{top:auto;bottom:190px;transform:translateX(-50%)}
+#radioCard .rlogo{width:200px;height:200px;border-radius:30px;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:110px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+#radioCard .rlogo img{max-width:90%;max-height:90%;object-fit:contain}
+#radioCard .rname{font-size:44px;font-weight:bold;margin-top:26px;max-width:90%}
+#radioCard .rinfo{font-size:22px;color:#9aa6c7;margin-top:10px}
+#radioCard .rinfo .flagimg{height:1em;vertical-align:-0.1em;margin-right:8px;border-radius:3px}
+.eq{display:flex;align-items:flex-end;height:50px;margin-top:26px}
+.eq i{display:block;width:10px;margin:0 4px;background:#2f6bff;border-radius:3px;animation:eq 1s ease-in-out infinite}
+.eq i:nth-child(2){animation-delay:.2s;background:#ffcc00}.eq i:nth-child(3){animation-delay:.4s}.eq i:nth-child(4){animation-delay:.1s;background:#2ecc71}.eq i:nth-child(5){animation-delay:.3s}
+#player.paused .eq i{animation-play-state:paused}
+@keyframes eq{0%,100%{height:10px}50%{height:50px}}
+.flagimg{height:.9em;border-radius:.12em;vertical-align:-0.08em;box-shadow:0 0 0 1px rgba(255,255,255,.25)}
+.card .ico .flagimg{height:52px;border-radius:6px}
 .continue{display:flex;align-items:center;width:100%;background:linear-gradient(90deg,#2f6bff,#6b2fa3);border-radius:20px;padding:18px 22px;text-align:left;margin-bottom:6px}
 .continue .play{font-size:44px;margin-right:18px}
 .continue .t1{font-size:18px;opacity:.85}.continue .t2{font-size:28px;font-weight:bold}
@@ -149,6 +165,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
 <div id="player">
   <video id="video" playsinline webkit-playsinline controls autoplay></video>
   <div id="ytbox"></div>
+  <div id="radioCard"><div class="rlogo" id="rLogo"></div><div class="rname" id="rName"></div><div class="rinfo" id="rInfo"></div><div class="eq"><i></i><i></i><i></i><i></i><i></i></div></div>
   <div id="pbar">
     <button class="btn focusable" id="pBack">◀ Back</button>
     <div id="pname"></div><span id="pq"></span>
@@ -226,6 +243,72 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     yt('WION', 'News', '@WION'),
     yt('News24', 'News', '@News24thinkfirst')
   ];
+  // ---------- Radio: stations from every country (radio-browser.info, a free public directory) ----------
+  var RB_HOSTS = ['de1.api.radio-browser.info', 'nl1.api.radio-browser.info', 'at1.api.radio-browser.info', 'de2.api.radio-browser.info', 'fi1.api.radio-browser.info'];
+  var rbHost = load('rbHost', null);
+  function rbGet(path) {
+    var hosts = rbHost ? [rbHost].concat(RB_HOSTS.filter(function (h) { return h !== rbHost; })) : RB_HOSTS.slice();
+    var i = 0;
+    function next() {
+      if (i >= hosts.length) return Promise.reject(new Error('radio directory unreachable'));
+      var h = hosts[i++];
+      return fetchText('https://' + h + path).then(function (t) {
+        var d = JSON.parse(t);
+        if (rbHost !== h) { rbHost = h; save('rbHost', h); }
+        return d;
+      }, next);
+    }
+    return next();
+  }
+  var RADIO_FIRST = ['PK', 'IN', 'AE', 'SA', 'GB', 'US'];
+  var regionNames = null;
+  try { regionNames = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) {}
+  function countryName(cc, fallback) {
+    try { if (regionNames) { var n = regionNames.of(cc); if (n && n !== cc) return n; } } catch (e) {}
+    return fallback || cc;
+  }
+  function flagImg(cc) {
+    cc = String(cc || '').toLowerCase().replace(/[^a-z]/g, '');
+    return cc ? '<img class="flagimg" alt="" src="https://flagcdn.com/w80/' + cc + '.png" onerror="this.outerHTML=\'' + cc.toUpperCase() + '\'">' : '';
+  }
+  var RADIO_CATS = [
+    ['Religious', /quran|islam|religio|naat|christian|gospel|catholic|worship|bhajan|devotional|spiritual|bible|church|sufi|hamd|tilawat|kirtan|gurbani/],
+    ['News', /news|information|noticias|nachrichten|akhbar/],
+    ['Sports', /sport|football|cricket|soccer/],
+    ['Talk', /talk|public radio|community|culture|comedy|education|university|college|speech/],
+    ['Kids', /kids|children/],
+    ['Bollywood & Filmi', /bollywood|filmi|lollywood|hindi song|film songs/],
+    ['Ghazal & Classical', /ghazal|qawwali|classical|instrumental|opera|carnatic|hindustani|semi.?classical/],
+    ['Oldies', /oldies|old songs|retro|60s|70s|80s|90s|classic hits|evergreen|purane/],
+    ['Pop & Hits', /pop|hits|top ?40|top 100|chart|dance|edm|house|electronic/],
+    ['Rock', /rock|metal|punk/],
+    ['Jazz & Blues', /jazz|blues|soul|funk|r&b|rnb/],
+    ['Folk & Regional', /country|folk|regional|punjabi|pashto|sindhi|balochi|saraiki|bhangra/]
+  ];
+  function radioCategory(tags, name) {
+    var t = (tags + ',' + name).toLowerCase();
+    for (var i = 0; i < RADIO_CATS.length; i++) if (RADIO_CATS[i][1].test(t)) return RADIO_CATS[i][0];
+    return 'More stations';
+  }
+  function stationsToChannels(arr) {
+    var out = [], seenUrl = {}, seenName = {};
+    for (var i = 0; i < arr.length; i++) {
+      var st = arr[i], u = st.url_resolved || st.url;
+      if (!u || !/^https?:\/\//i.test(u) || seenUrl[u]) continue;
+      seenUrl[u] = 1;
+      var name = String(st.name || 'Radio').replace(/\s+/g, ' ').trim() || 'Radio';
+      var n = (seenName[name] = (seenName[name] || 0) + 1);
+      out.push({
+        name: n > 1 ? name + ' (' + n + ')' : name, url: u, logo: st.favicon || '', ua: '', ref: '', q: 0,
+        kind: 'radio', hls: st.hls ? 1 : 0, cc: String(st.countrycode || '').toUpperCase(),
+        group: radioCategory(st.tags || '', name),
+        info: [st.codec, st.bitrate ? st.bitrate + ' kbps' : ''].filter(Boolean).join(' · ')
+      });
+    }
+    return out;
+  }
+  function isRadio(ch) { return !!ch && ch.kind === 'radio'; }
+
   function isYT(ch) { return !!ch && String(ch.url).indexOf('yt:') === 0; }
   var canYT = PLATFORM === 'pc' || (PLATFORM === 'android' && !!window.AndroidBridge.resolveYT);
 
@@ -256,6 +339,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   };
   var FLAG_OF = { '🇵🇰': 'pk', '🇮🇳': 'in', '🇬🇧': 'gb', '🇦🇪': 'ae', '🇸🇦': 'sa' };
   function iconHtml(L) {
+    if (L.cc) return flagImg(L.cc);
     var f = FLAG_OF[L.icon];
     return f ? '<span class="flag">' + FLAGS[f] + '</span>' : esc(L.icon || '📺');
   }
@@ -271,7 +355,10 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
 
   // ---------- helpers ----------
   function $(id) { return document.getElementById(id); }
-  function nCh(n) { return n + (n === 1 ? ' channel' : ' channels'); }
+  function nCh(n) {
+    var r = curList && curList.radio;
+    return n + (n === 1 ? (r ? ' station' : ' channel') : (r ? ' stations' : ' channels'));
+  }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   var toastT;
   function toast(msg) { var t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(function () { t.style.display = 'none'; }, 2600); }
@@ -281,7 +368,11 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     else { favs.push(slim(ch)); toast('⭐ Added to Favourites'); }
     save('favs', favs);
   }
-  function slim(ch) { return { name: ch.name, url: ch.url, logo: ch.logo || '', ua: ch.ua || '', ref: ch.ref || '', q: ch.q || 0, group: ch.group || '' }; }
+  function slim(ch) {
+    var o = { name: ch.name, url: ch.url, logo: ch.logo || '', ua: ch.ua || '', ref: ch.ref || '', q: ch.q || 0, group: ch.group || '' };
+    if (ch.kind) { o.kind = ch.kind; o.hls = ch.hls || 0; o.cc = ch.cc || ''; o.info = ch.info || ''; }
+    return o;
+  }
 
   // ---------- network ----------
   var cbs = {}, cbn = 0;
@@ -457,7 +548,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     var cb = $('continueBox');
     cb.innerHTML = '';
     if (last && last.url) {
-      cb.innerHTML = '<button class="continue focusable" id="contBtn"><span class="play">▶</span><span><div class="t1">Continue watching</div><div class="t2">' + esc(last.name) + '</div></span></button>';
+      cb.innerHTML = '<button class="continue focusable" id="contBtn"><span class="play">▶</span><span><div class="t1">' + (isRadio(last) ? 'Continue listening' : 'Continue watching') + '</div><div class="t2">' + esc(last.name) + '</div></span></button>';
       $('contBtn').onclick = function () { play([last], 0); };
     }
     var fb = $('favBox');
@@ -475,6 +566,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
         '<span class="ico">' + iconHtml(L) + '</span><span class="nm">' + esc(L.name) + '</span>' +
         '<span class="ct">' + (c ? nCh(c) : '&nbsp;') + '</span></button>';
     }
+    h += '<button class="card focusable" id="radioBtn" style="background:#7a1f5c"><span class="ico">📻</span><span class="nm">Radio</span><span class="ct">Stations from every country</span></button>';
     h += '<button class="card add focusable" id="addList"><span class="ico" style="margin:0">＋</span><span class="nm">Add a list</span></button>';
     g.innerHTML = h;
     var cards = g.querySelectorAll('[data-li]');
@@ -486,27 +578,36 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
       })(cards[j]);
     }
     $('addList').onclick = showAddList;
+    $('radioBtn').onclick = openRadio;
   }
 
   // ---------- CHANNEL LIST ----------
   var curList = null, curChannels = [], shown = [], shownN = 0, curGroup = null, groups = null;
-  var GROUP_ICONS = { News: '📰', Sports: '⚽', Movies: '🎬', Music: '🎵', Kids: '🧸', Religious: '🕌', Entertainment: '🎭', Documentary: '🦁', Cooking: '🍳', Animation: '🐭', Business: '💼', Comedy: '😂', Culture: '🎨', Education: '📚', Family: '👪', General: '📺', Lifestyle: '🌿', Travel: '✈️', Weather: '🌦️', Science: '🔬', Series: '🎞️', Classic: '🎩', Auto: '🚗', Outdoor: '🏕️', Legislative: '🏛️', Shop: '🛍️', Relax: '🌙', Interactive: '🎮', Other: '📺' };
+  var GROUP_ICONS = { 'Talk': '🎙️', 'Bollywood & Filmi': '🎬', 'Ghazal & Classical': '🎻', 'Oldies': '📻', 'Pop & Hits': '🎵', 'Rock': '🎸', 'Jazz & Blues': '🎷', 'Folk & Regional': '🌾', 'More stations': '📻', News: '📰', Sports: '⚽', Movies: '🎬', Music: '🎵', Kids: '🧸', Religious: '🕌', Entertainment: '🎭', Documentary: '🦁', Cooking: '🍳', Animation: '🐭', Business: '💼', Comedy: '😂', Culture: '🎨', Education: '📚', Family: '👪', General: '📺', Lifestyle: '🌿', Travel: '✈️', Weather: '🌦️', Science: '🔬', Series: '🎞️', Classic: '🎩', Auto: '🚗', Outdoor: '🏕️', Legislative: '🏛️', Shop: '🛍️', Relax: '🌙', Interactive: '🎮', Other: '📺' };
   var PAGE = 120;
   function openList(L) {
-    curList = L; curChannels = []; curGroup = null; groups = null;
+    curList = L; curChannels = []; curGroup = null; groups = null; radioMode = !!L.radio;
+    $('search').placeholder = L.radio ? '🔍 Search station…' : '🔍 Search channel…';
     $('chanTitle').innerHTML = iconHtml(L) + ' ' + esc(L.name);
     $('search').value = '';
     $('chanBody').innerHTML = '<div class="status"><div class="spinner"></div>Loading channels…</div>';
     show('chan');
     var cacheKey = 'cache:' + L.url;
-    fetchText(L.url).then(function (txt) {
-      var ch = parseM3U(txt);
-      if (!ch.length) throw new Error('empty');
-      if (txt.length < 600000) save(cacheKey, txt); // keep a copy for when internet is slow
-      return ch;
-    }).catch(function () {
+    var loading = L.loader
+      ? L.loader().then(function (ch) {
+          if (!ch.length) throw new Error('empty');
+          var j = JSON.stringify(ch); if (j.length < 600000) save(cacheKey, ch);
+          return ch;
+        })
+      : fetchText(L.url).then(function (txt) {
+          var ch = parseM3U(txt);
+          if (!ch.length) throw new Error('empty');
+          if (txt.length < 600000) save(cacheKey, txt); // keep a copy for when internet is slow
+          return ch;
+        });
+    loading.catch(function () {
       var c = load(cacheKey, null);
-      if (c) { toast('Showing saved list (could not refresh)'); return parseM3U(c); }
+      if (c) { toast('Showing saved list (could not refresh)'); return L.loader ? c : parseM3U(c); }
       throw new Error('fail');
     }).then(function (ch) {
       if (curList !== L) return;
@@ -523,7 +624,8 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
         var g = ch[i].group; if (!g || g === 'Undefined') g = ch[i].group = 'Other';
         if (!gmap[g]) { gmap[g] = 0; order.push(g); } gmap[g]++;
       }
-      order.sort(function (a, b) { return a === 'Other' ? 1 : b === 'Other' ? -1 : gmap[b] - gmap[a]; });
+      var lastOnes = { 'Other': 1, 'More stations': 1 };
+      order.sort(function (a, b) { return lastOnes[a] && !lastOnes[b] ? 1 : lastOnes[b] && !lastOnes[a] ? -1 : gmap[b] - gmap[a]; });
       enqueue(ch, true); // start checking the whole list in the background
       if (order.length > 1) { groups = order; renderGroups(); } else renderChannels(ch);
       focusFirst();
@@ -534,6 +636,69 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
       focusFirst();
     });
   }
+  var radioMode = false, radioCountries = null;
+  function openRadio() {
+    curList = null; curChannels = []; groups = null; curGroup = null; radioMode = true;
+    shown = []; shownN = 0; tileMap = {};
+    $('chanTitle').innerHTML = '📻 Radio <small>choose a country</small>';
+    $('search').value = ''; $('search').placeholder = '🔍 Search country…';
+    $('checkLine').innerHTML = '';
+    $('chanHint').textContent = 'Choose a country. Pakistan and nearby countries are first, then all countries A to Z.';
+    show('chan');
+    if (radioCountries) { renderCountries(radioCountries); return; }
+    $('chanBody').innerHTML = '<div class="status"><div class="spinner"></div>Loading countries…</div>';
+    var cached = load('rbCountries', null);
+    var fresh = cached && Date.now() - cached.t < 7 * 24 * 3600 * 1000;
+    (fresh ? Promise.resolve(cached.list) : rbGet('/json/countries?hidebroken=true').then(function (arr) {
+      var by = {};
+      arr.forEach(function (c) {
+        var cc = String(c.iso_3166_1 || '').toUpperCase();
+        if (!/^[A-Z]{2}$/.test(cc) || !(c.stationcount > 0)) return;
+        if (!by[cc]) by[cc] = { cc: cc, name: countryName(cc, c.name), n: 0 };
+        by[cc].n += c.stationcount;
+      });
+      var list = Object.keys(by).map(function (k) { return by[k]; });
+      save('rbCountries', { t: Date.now(), list: list });
+      return list;
+    })).catch(function (e) { if (cached) return cached.list; throw e; }).then(function (list) {
+      list.sort(function (a, b) {
+        var ia = RADIO_FIRST.indexOf(a.cc), ib = RADIO_FIRST.indexOf(b.cc);
+        if (ia >= 0 || ib >= 0) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+        return a.name.localeCompare(b.name);
+      });
+      radioCountries = list;
+      if (screen === 'chan' && radioMode && !curList) { renderCountries(list); focusFirst(); }
+    }).catch(function () {
+      if (!(screen === 'chan' && radioMode && !curList)) return;
+      $('chanBody').innerHTML = '<div class="status">😕 Could not load the radio list.<br>Please check the internet and try again.<br><br><button class="btn primary focusable" id="retry">Try again</button></div>';
+      $('retry').onclick = openRadio;
+      focusFirst();
+    });
+  }
+  function renderCountries(list) {
+    var total = 0; (radioCountries || []).forEach(function (c) { total += c.n; });
+    $('chanTitle').innerHTML = '📻 Radio <small>' + (radioCountries || []).length + ' countries · ' + total.toLocaleString() + ' stations</small>';
+    if (!list.length) { $('chanBody').innerHTML = '<div class="status">No country found.</div>'; return; }
+    var h = '<div class="grid big">';
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      h += '<button class="card focusable" data-cc="' + c.cc + '" style="background:' + COLORS[i % COLORS.length] + '"><span class="ico">' + flagImg(c.cc) + '</span><span class="nm">' + esc(c.name) + '</span><span class="ct">' + c.n + (c.n === 1 ? ' station' : ' stations') + '</span></button>';
+    }
+    $('chanBody').innerHTML = h + '</div>';
+    var els = $('chanBody').querySelectorAll('[data-cc]');
+    for (var j = 0; j < els.length; j++) els[j].onclick = function () { openRadioCountry(this.getAttribute('data-cc')); };
+  }
+  function openRadioCountry(cc) {
+    var c = null; (radioCountries || []).forEach(function (x) { if (x.cc === cc) c = x; });
+    var name = c ? c.name : countryName(cc, cc);
+    openList({
+      id: 'radio-' + cc, cc: cc, radio: true, name: name + ' radio', url: 'radio:' + cc,
+      loader: function () {
+        return rbGet('/json/stations/search?countrycode=' + cc + '&hidebroken=true&order=clickcount&reverse=true&limit=3000').then(stationsToChannels);
+      }
+    });
+  }
+
   function groupCount(g) {
     var n = 0;
     for (var i = 0; i < curChannels.length; i++) { var c = curChannels[i]; if ((!g || c.group === g) && (showBroken || !isBad(c))) n++; }
@@ -544,7 +709,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     $('chanTitle').innerHTML = iconHtml(curList) + ' ' + esc(curList.name) + ' <small>' + nCh(groupCount('')) + '</small>';
     $('chanHint').textContent = 'Choose a category, or search for a channel above.';
     var h = '<div class="grid big">';
-    h += '<button class="card focusable" data-g="" style="background:#2b3a6b"><span class="ico">📺</span><span class="nm">Show all</span><span class="ct"></span></button>';
+    h += '<button class="card focusable" data-g="" style="background:#2b3a6b"><span class="ico">' + (curList.radio ? '📻' : '📺') + '</span><span class="nm">Show all</span><span class="ct"></span></button>';
     for (var i = 0; i < groups.length; i++) {
       var g = groups[i];
       h += '<button class="card focusable" data-g="' + esc(g) + '" style="background:' + COLORS[i % COLORS.length] + '"><span class="ico">' + (GROUP_ICONS[g] || '📺') + '</span><span class="nm">' + esc(g) + '</span><span class="ct"></span></button>';
@@ -575,8 +740,8 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   function renderChannels(arr) {
     var sub = curGroup && curGroup !== '*' ? ' · ' + esc(curGroup) : '';
     $('chanHint').textContent = PLATFORM === 'android'
-      ? 'Press OK to watch. Hold OK (or tap ☆) to add to Favourites.'
-      : 'Click a channel to watch. Click ☆ to add it to Favourites.';
+      ? 'Press OK to ' + (curList && curList.radio ? 'listen' : 'watch') + '. Hold OK (or tap ☆) to add to Favourites.'
+      : 'Click a ' + (curList && curList.radio ? 'station to listen' : 'channel to watch') + '. Click ☆ to add it to Favourites.';
     enqueue(arr, true);
     if (!showBroken) arr = arr.filter(function (c) { return !isBad(c); });
     shown = arr; shownN = 0; tileMap = {};
@@ -641,6 +806,10 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     clearTimeout(searchT);
     var v = this.value.trim().toLowerCase();
     searchT = setTimeout(function () {
+      if (radioMode && !curList) {
+        if (radioCountries) renderCountries(v ? radioCountries.filter(function (c) { return c.name.toLowerCase().indexOf(v) >= 0 || c.cc.toLowerCase() === v; }) : radioCountries);
+        return;
+      }
       if (!curChannels.length) return;
       if (!v) { if (groups && curGroup === null) renderGroups(); else renderChannels(groupChannels()); return; }
       renderChannels(curChannels.filter(function (c) { return c.name.toLowerCase().indexOf(v) >= 0; }));
@@ -652,7 +821,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   var androidList = [];
   function play(list, idx) {
     var ch = list[idx];
-    if (PLATFORM === 'android' && !isYT(ch)) { playNative(list, idx); return; }
+    if (PLATFORM === 'android' && !isYT(ch) && !isRadio(ch)) { playNative(list, idx); return; }
     openPlayer(list, idx);
   }
   // Android: normal channels play in the phone/TV's own video player
@@ -743,7 +912,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     if (dir) { for (var k = 0; k < n && isBad(pList[i]); k++) i = (i + dir + n) % n; }
     pIdx = i;
     var ch = pList[pIdx];
-    if (PLATFORM === 'android' && !isYT(ch)) { // back to the native player
+    if (PLATFORM === 'android' && !isYT(ch) && !isRadio(ch)) { // back to the native player
       var lst = pList; stopVideo(); msg(''); $('player').className = '';
       screen = $('chan').className.indexOf('on') >= 0 ? 'chan' : 'home';
       playNative(lst, i);
@@ -754,6 +923,12 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     $('pq').textContent = '';
     stopVideo();
     pStopped = false; setPlayIcon(true);
+    $('player').className = 'on' + (isRadio(ch) ? ' radio' : '');
+    if (isRadio(ch)) {
+      $('rLogo').innerHTML = ch.logo ? '<img alt="" referrerpolicy="no-referrer" src="' + esc(ch.logo) + '" onerror="this.outerHTML=\'📻\'">' : '📻';
+      $('rName').textContent = ch.name;
+      $('rInfo').innerHTML = (ch.cc ? flagImg(ch.cc) + ' ' + esc(countryName(ch.cc, ch.cc)) : '') + (ch.info ? ' · ' + esc(ch.info) : '') + ' · 📻 Live radio';
+    }
     msg('<div class="spinner"></div><div class="big">Loading ' + esc(ch.name) + '…</div>');
     if (isYT(ch)) {
       pTimer = setTimeout(failed, 30000);
@@ -762,7 +937,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     }
     var src = streamUrl(ch);
     var nativeHls = !!video.canPlayType('application/vnd.apple.mpegurl');
-    var looksDirect = /\.(mp4|webm|mp3|aac)(\?|$)/i.test(ch.url);
+    var looksDirect = /\.(mp4|webm|mp3|aac|ogg|opus)(\?|$)/i.test(ch.url) || (isRadio(ch) && !ch.hls && !/\.m3u8(\?|$)/i.test(ch.url));
     pTimer = setTimeout(failed, 25000);
     if (looksDirect || (PLATFORM === 'web' && nativeHls)) {
       video.src = src; tryPlay();
@@ -858,8 +1033,8 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     $('mPlay').onclick = function () { playIndex(pIdx); };
     $('cPlay').focus();
   }
-  video.addEventListener('play', function () { setPlayIcon(true); });
-  video.addEventListener('pause', function () { setPlayIcon(false); });
+  video.addEventListener('play', function () { setPlayIcon(true); $('player').classList.remove('paused'); });
+  video.addEventListener('pause', function () { setPlayIcon(false); $('player').classList.add('paused'); });
   $('cPrev').onclick = function () { playIndex(pIdx - 1, -1); showBar(); };
   $('cNext').onclick = function () { playIndex(pIdx + 1, 1); showBar(); };
   $('cPlay').onclick = function () { togglePlay(); showBar(); };
@@ -936,9 +1111,20 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     if ($('dlg').className) { closeDialog(); return true; }
     if (screen === 'player') { closePlayer(); return true; }
     if (screen === 'chan') {
-      if ($('search').value) { $('search').value = ''; if (groups && curGroup === null) renderGroups(); else renderChannels(groupChannels()); focusFirst(); return true; }
+      if ($('search').value) {
+        $('search').value = '';
+        if (radioMode && !curList) renderCountries(radioCountries || []);
+        else if (groups && curGroup === null) renderGroups(); else renderChannels(groupChannels());
+        focusFirst(); return true;
+      }
       if (groups && curGroup !== null) { var was = curGroup; renderGroups(); var el = $('chanBody').querySelector('[data-g="' + (was === '*' ? '' : was.replace(/"/g, '\\"')) + '"]'); if (el) el.focus(); else focusFirst(); return true; }
-      curList = null; show('home'); renderHome(); focusFirst(); return true;
+      if (curList && curList.radio) { // a country's stations -> back to the countries
+        var ccWas = curList.cc; openRadio();
+        setTimeout(function () { var el = $('chanBody').querySelector('[data-cc="' + ccWas + '"]'); if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); } }, 50);
+        return true;
+      }
+      curList = null; radioMode = false; $('search').placeholder = '🔍 Search channel…';
+      show('home'); renderHome(); focusFirst(); return true;
     }
     return false;
   }

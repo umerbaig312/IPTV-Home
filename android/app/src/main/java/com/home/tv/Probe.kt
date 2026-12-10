@@ -112,20 +112,38 @@ object Probe {
                     continue
                 }
                 if (code >= 400) return null
-                val bytes = readUpTo(c.inputStream, limit)
-                if (bytes.isEmpty()) return null
-                val ct = (c.contentType ?: "").lowercase()
-                val path = c.url.path.lowercase()
-                val head = String(bytes, 0, minOf(bytes.size, 64), Charsets.UTF_8).trimStart('﻿')
-                val isPl = ct.contains("mpegurl") || path.endsWith(".m3u8") || path.endsWith(".m3u") ||
-                    (!ct.startsWith("video/") && !ct.startsWith("audio/") && head.startsWith("#EXTM3U"))
-                if (isPl && !head.contains("#EXTM3U")) return null
-                return Res(if (isPl) String(bytes, Charsets.UTF_8) else "", c.url, isPl)
+                c.inputStream.use { input ->
+                    // read a small first piece: live audio/video never ends, playlists are small text
+                    val first = readSome(input, minOf(limit, 16 * 1024))
+                    if (first.isEmpty()) return null
+                    val ct = (c.contentType ?: "").lowercase()
+                    val path = c.url.path.lowercase()
+                    val head = String(first, 0, minOf(first.size, 64), Charsets.UTF_8).trimStart('\uFEFF')
+                    val isPl = ct.contains("mpegurl") || path.endsWith(".m3u8") || path.endsWith(".m3u") ||
+                        (!ct.startsWith("video/") && !ct.startsWith("audio/") && head.startsWith("#EXTM3U"))
+                    if (!isPl) return Res("", c.url, false)
+                    if (!head.contains("#EXTM3U")) return null
+                    val rest = if (first.size >= minOf(limit, 16 * 1024)) readSome(input, limit - first.size) else ByteArray(0)
+                    return Res(String(first + rest, Charsets.UTF_8), c.url, true)
+                }
             } finally {
                 c.disconnect()
             }
         }
         return null
+    }
+
+    /** reads up to [limit] bytes without closing the stream */
+    private fun readSome(input: InputStream, limit: Int): ByteArray {
+        if (limit <= 0) return ByteArray(0)
+        val buf = ByteArray(minOf(limit, 64 * 1024))
+        val out = java.io.ByteArrayOutputStream()
+        while (out.size() < limit) {
+            val n = input.read(buf, 0, minOf(buf.size, limit - out.size()))
+            if (n < 0) break
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 
     private fun readUpTo(input: InputStream, limit: Int): ByteArray = input.use {

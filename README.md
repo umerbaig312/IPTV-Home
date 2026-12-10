@@ -19,6 +19,9 @@ Geo News, ARY News, Samaa, Dunya, Express, 92 News, BOL, HUM News, GNN, Aaj, 24 
 The app finds each channel's live broadcast when you press play: first from the channel's YouTube page, then from YouTube's live search, keeping only the official channel. Edit `YT_PK` / `YT_IN` in `web/index.html` to add more (format `yt:@handle|search words|official channel name`).
 (PC and Android only: the iPhone web version can't look up YouTube.)
 
+## 📻 Radio
+The home screen has a Radio button: every country (Pakistan, India, UAE, Saudi Arabia, UK and USA first, then A to Z), and inside each country, categories such as News, Religious, Talk, Sports and Music. Stations come from radio-browser.info, a free public directory, and the app hides stations that don't work, the same as for TV.
+
 ## Updates
 Both the Android app and the PC app update themselves from this repository's GitHub releases. A green "New version is ready" bar appears on the home screen (or press ⟳ Check for update). Every change pushed here is built automatically and gets a higher version number.
 On Android, the first update asks once to allow Home TV to install apps. On PC, keep HomeTV.exe somewhere you can write to, like the Desktop or Documents.

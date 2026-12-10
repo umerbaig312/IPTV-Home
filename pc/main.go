@@ -31,7 +31,7 @@ import (
 //go:embed web
 var webFS embed.FS
 
-const version = "5"
+const version = "6"
 
 const (
 	listenAddr = "127.0.0.1:17878"
@@ -45,7 +45,7 @@ var (
 	client   = &http.Client{
 		Transport: &http.Transport{
 			Proxy:                 http.ProxyFromEnvironment,
-			DialContext:           (&net.Dialer{Timeout: 12 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			DialContext:           icyDial, // also understands old radio servers ("ICY 200 OK")
 			TLSHandshakeTimeout:   12 * time.Second,
 			ResponseHeaderTimeout: 20 * time.Second,
 			MaxIdleConnsPerHost:   8,
@@ -414,6 +414,9 @@ func probeGet(ctx context.Context, raw string, c checkReq, limit int64, rng stri
 	}
 	br := bufio.NewReaderSize(resp.Body, 16<<10)
 	isPl := looksLikePlaylist(resp.Header.Get("Content-Type"), resp.Request.URL, br)
+	if !isPl && limit > 16<<10 {
+		limit = 16 << 10 // a live audio/video stream never ends: a small piece is enough
+	}
 	data, _ := io.ReadAll(io.LimitReader(br, limit))
 	if len(data) == 0 {
 		return nil, nil, false, errors.New("empty")
