@@ -53,7 +53,6 @@ var feedSources = []feedSource{
 	{"in", "Cooking", "Kabita's Kitchen", "@KabitasKitchen", 10, ""},
 	{"in", "Cooking", "Hebbars Kitchen", "@HebbarsKitchen", 10, ""},
 	{"in", "Cooking", "Sanjeev Kapoor Khazana", "@SanjeevKapoorKhazana", 10, ""},
-	{"in", "Sports", "BCCI", "@BCCI", 10, ""},
 }
 
 type feedItem struct {
@@ -82,7 +81,8 @@ var (
 // sameChannel: is the YouTube channel's real name the official one we want?
 func sameChannel(real, want string) bool {
 	r, w := norm(real), norm(want)
-	return r != "" && w != "" && (strings.Contains(r, w) || strings.Contains(w, r))
+	// "Masala TV Recipes", "Chef Ranveer Brar", "TVONE PAKISTAN" are fine; "XpressTV" is not "Express TV"
+	return r != "" && w != "" && (r == w || strings.HasPrefix(r, w) || strings.HasSuffix(r, w))
 }
 
 // channelName reads a channel's real name from its feed.
@@ -125,15 +125,106 @@ func findChannelID(ctx context.Context, s feedSource) string {
 		if json.Unmarshal([]byte(`"`+m[2]+`"`), &title) != nil {
 			title = m[2]
 		}
-		if n := norm(title); n == want || strings.HasPrefix(n, want) || sameChannel(title, s.Name) {
+		if sameChannel(title, s.Name) {
 			return m[1]
 		}
 	}
 	return ""
 }
 
+var (
+	searchTitleRe = regexp.MustCompile(`"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"`)
+	lengthRe      = regexp.MustCompile(`"simpleText":"(\d+(?::\d{2}){1,2})"`)
+	publishedRe   = regexp.MustCompile(`"publishedTimeText":\{"simpleText":"([^"]+)"`)
+	agoRe         = regexp.MustCompile(`(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago`)
+)
+
+func durationSecs(t string) int {
+	n := 0
+	for _, p := range strings.Split(t, ":") {
+		v := 0
+		fmt.Sscanf(p, "%d", &v)
+		n = n*60 + v
+	}
+	return n
+}
+
+func agoSecs(t string) (int, bool) {
+	m := agoRe.FindStringSubmatch(t)
+	if m == nil {
+		return 0, false
+	}
+	v := 0
+	fmt.Sscanf(m[1], "%d", &v)
+	unit := map[string]int{"second": 1, "minute": 60, "hour": 3600, "day": 86400, "week": 7 * 86400, "month": 30 * 86400, "year": 365 * 86400}[m[2]]
+	return v * unit, true
+}
+
+// dramaEpisodes: drama channels upload many short clips every day, so their latest uploads are
+// mostly clips. Instead, search inside the channel for "episode" and keep only full-length
+// videos (15+ minutes) from the last 3 weeks, newest first.
+func dramaEpisodes(ctx context.Context, s feedSource, channelID string) []feedItem {
+	page := ytGet(ctx, "https://www.youtube.com/channel/"+channelID+"/search?query=episode")
+	locs := videoRendRe.FindAllStringSubmatchIndex(page, -1)
+	type ep struct {
+		it  feedItem
+		age int
+	}
+	var eps []ep
+	seen := map[string]bool{}
+	for i, loc := range locs {
+		id := page[loc[2]:loc[3]]
+		end := len(page)
+		if i+1 < len(locs) {
+			end = locs[i+1][0]
+		}
+		block := page[loc[0]:end]
+		if seen[id] {
+			continue
+		}
+		tm := searchTitleRe.FindStringSubmatch(block)
+		if tm == nil {
+			continue
+		}
+		var title string
+		if json.Unmarshal([]byte(`"`+tm[1]+`"`), &title) != nil {
+			title = tm[1]
+		}
+		secs := 0
+		if li := strings.Index(block, `"lengthText"`); li >= 0 {
+			if lm := lengthRe.FindStringSubmatch(block[li:min(len(block), li+600)]); lm != nil {
+				secs = durationSecs(lm[1])
+			}
+		}
+		age := 0
+		if pm := publishedRe.FindStringSubmatch(block); pm != nil {
+			age, _ = agoSecs(pm[1])
+		}
+		if secs < 15*60 || notEpisodeRe.MatchString(title) || age > 21*86400 {
+			continue
+		}
+		seen[id] = true
+		pub := time.Now().Add(-time.Duration(age) * time.Second).UTC().Format(time.RFC3339)
+		eps = append(eps, ep{feedItem{Tab: s.Tab, Group: s.Group, Ch: s.Name, ID: id, Title: strings.TrimSpace(title), Pub: pub}, age})
+	}
+	sort.SliceStable(eps, func(i, j int) bool { return eps[i].age < eps[j].age })
+	var out []feedItem
+	for _, e := range eps {
+		out = append(out, e.it)
+		if len(out) >= s.Max {
+			break
+		}
+	}
+	return out
+}
 
 func latestVideos(ctx context.Context, s feedSource, channelID string) []feedItem {
+	if s.Filter == "episodes" {
+		if eps := dramaEpisodes(ctx, s, channelID); len(eps) > 0 {
+			return eps
+		}
+		fmt.Println("feed:", s.Name, "channel search found no full episodes; using latest uploads")
+	}
 	// "UULF..." = the channel's full-length videos only (no Shorts, no live); falls back to all uploads
 	page := ytGet(ctx, "https://www.youtube.com/feeds/videos.xml?playlist_id=UULF"+strings.TrimPrefix(channelID, "UC"))
 	if !strings.Contains(page, "<entry>") {
@@ -155,7 +246,6 @@ func latestVideos(ctx context.Context, s feedSource, channelID string) []feedIte
 		}
 		t := strings.TrimSpace(html.UnescapeString(title[1]))
 		if s.Filter == "episodes" && (notEpisodeRe.MatchString(t) || !episodeHintRe.MatchString(t)) {
-			fmt.Printf("feed: %s skipped: %s\n", s.Name, t)
 			continue
 		}
 		pub := ""
