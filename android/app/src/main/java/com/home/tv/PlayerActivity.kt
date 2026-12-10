@@ -2,7 +2,6 @@ package com.home.tv
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -281,10 +280,6 @@ class PlayerActivity : Activity() {
             }
             KeyEvent.KEYCODE_MEDIA_STOP -> { stopPlayback(); return true }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                // A YouTube channel that can't play here: OK opens it in the YouTube app
-                if (errorBox.visibility == View.VISIBLE && !stopped && isYT(current()) && currentVid.isNotEmpty() && !controlsShown) {
-                    openInYouTubeApp(currentVid); return true
-                }
                 if (!controlsShown) {
                     showControls(true); return true
                 }
@@ -472,20 +467,6 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun openInYouTubeApp(vid: String) {
-        val uri = Uri.parse("https://www.youtube.com/watch?v=$vid")
-        for (pkg in listOf("com.google.android.youtube.tv", "com.google.android.youtube", null)) {
-            try {
-                val i = Intent(Intent.ACTION_VIEW, uri)
-                if (pkg != null) i.setPackage(pkg)
-                startActivity(i)
-                return
-            } catch (_: ActivityNotFoundException) {
-            } catch (_: Exception) {
-            }
-        }
-    }
-
     // ---------------- buttons ----------------
 
     private fun togglePlay() {
@@ -538,7 +519,7 @@ class PlayerActivity : Activity() {
             if (!badUrls.contains(it.url) && !okUrls.contains(it.url)) badUrls.add(it.url)
         }
         errorBox.text = if (isYT(ch) && currentVid.isNotEmpty())
-            "😕 This channel didn't start.\n\nPress ⏭ or ▼ for the next channel\nor OK to open it in the YouTube app"
+            "😕 This channel didn't start.\n\nPress ⏭ or ▼ for the next channel"
         else if (isYT(ch))
             "😕 This channel is not live right now.\n\nPress ⏭ or ▼ for the next channel"
         else

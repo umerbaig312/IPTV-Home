@@ -856,20 +856,6 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     if (PLATFORM === 'android' && !isRadio(ch)) { playNative(list, idx); return; }
     openPlayer(list, idx);
   }
-  // Android: YouTube channels open in the TV's YouTube app (much lighter than playing them in here)
-  function openYouTubeApp(list, idx) {
-    var ch = list[idx];
-    androidList = list;
-    toast('▶ Opening ' + ch.name + ' in YouTube…');
-    new Promise(function (res, rej) { var id = String(++cbn); cbs[id] = { res: res, rej: rej }; window.AndroidBridge.openYouTube(ch.url, id); })
-      .then(function (r) {
-        if (r === 'noapp') { openPlayer(list, idx); return; } // no YouTube app: play it in here
-        last = slim(ch); save('last', last); setStatus(ch, true, 0);
-      }, function () {
-        setStatus(ch, false, 0);
-        toast('😕 ' + ch.name + ' is not live right now');
-      });
-  }
   // Android: normal channels play in the phone/TV's own video player
   function playNative(list, idx) {
     androidList = list;
