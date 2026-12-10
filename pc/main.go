@@ -59,6 +59,10 @@ func main() {
 		runCheckAll(os.Args[2], os.Args[3])
 		return
 	}
+	if len(os.Args) > 2 && os.Args[1] == "--feeds" { // used by GitHub, see feeds.go
+		buildFeeds(os.Args[2])
+		return
+	}
 	updated := len(os.Args) > 1 && os.Args[1] == "--updated"
 	go removeOldCopy()
 	ln, err := net.Listen("tcp", listenAddr)

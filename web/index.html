@@ -88,6 +88,17 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
 @keyframes eq{0%,100%{height:10px}50%{height:50px}}
 .flagimg{height:.9em;border-radius:.12em;vertical-align:-0.08em;box-shadow:0 0 0 1px rgba(255,255,255,.25)}
 .card .ico .flagimg{height:52px;border-radius:6px}
+.tile.vid .logo{height:auto;aspect-ratio:16/9;background:#000}
+.tile.vid .logo img{max-width:100%;max-height:none;width:100%;height:100%;object-fit:cover}
+.tile .sub{font-size:14px;color:#9aa6c7;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.homeinfo{display:flex;align-items:center;justify-content:space-between;background:#121a36;border-radius:20px;padding:14px 24px;margin-bottom:18px}
+.clock{font-size:56px;font-weight:bold;line-height:1}
+.clock small{display:block;font-size:20px;font-weight:normal;color:#9aa6c7;margin-top:6px}
+.wx{display:flex;align-items:center;text-align:right;border-radius:16px;padding:8px 12px}
+.wx .wi{font-size:56px;margin-right:14px;line-height:1}
+.wx .wt{font-size:44px;font-weight:bold;line-height:1}
+.wx .wd{font-size:18px;color:#9aa6c7;margin-top:6px}
+@media (max-width:600px){.clock{font-size:36px}.wx .wi{font-size:36px}.wx .wt{font-size:28px}}
 .continue{display:flex;align-items:center;width:100%;background:linear-gradient(90deg,#2f6bff,#6b2fa3);border-radius:20px;padding:18px 22px;text-align:left;margin-bottom:6px}
 .continue .play{font-size:44px;margin-right:18px}
 .continue .t1{font-size:18px;opacity:.85}.continue .t2{font-size:28px;font-weight:bold}
@@ -140,6 +151,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
 <!-- HOME -->
 <div id="home" class="screen on">
   <div class="topbar"><h1>📺 Home TV</h1><span id="updTop"></span></div>
+  <div class="homeinfo"><div class="clock" id="clock"></div><button class="wx focusable" id="wxBtn" title="Change city"></button></div>
   <div id="updateBox"></div>
   <div id="continueBox"></div>
   <div id="favBox"></div>
@@ -205,6 +217,17 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     return { name: name, group: group, url: 'yt:' + handles + '|' + (q || name + ' live') + '|' + (owner === undefined ? name : owner), logo: '', ua: '', ref: '', q: 0 };
   }
   var YT_PK = [
+    // drama, cooking and sports channels: shown only while they are live on YouTube
+    yt('ARY Digital (Live)', 'Dramas', '@ARYDigitalasia', 'ARY Digital', 'ARY Digital live'),
+    yt('HUM TV (Live)', 'Dramas', '@HUMTVPakistan', 'HUM TV', 'HUM TV live'),
+    yt('Geo Entertainment (Live)', 'Dramas', '@HarPalGeo', 'HAR PAL GEO', 'Geo Entertainment live'),
+    yt('Green Entertainment (Live)', 'Dramas', '@GreenTVEntertainment', 'Green TV Entertainment', 'Green Entertainment live'),
+    yt('PTV Home (Live)', 'Dramas', '@PTVHomeOfficial', 'PTV Home', 'PTV Home live'),
+    yt('Masala TV (Live)', 'Cooking', '@MasalaTVRecipes', 'Masala TV', 'Masala TV live'),
+    yt('PTV Sports (Live)', 'Sports', '@PTVSportsOfficial', 'PTV Sports', 'PTV Sports live'),
+    yt('A Sports (Live)', 'Sports', '@ASportsHD', 'A Sports', 'A Sports live'),
+    yt('Geo Super (Live)', 'Sports', '@GeoSuper', 'Geo Super', 'Geo Super live'),
+    yt('Ten Sports (Live)', 'Sports', '@TenSportsPK', 'Ten Sports', 'Ten Sports live'),
     yt('Geo News', 'News', '@geonews'),
     yt('ARY News', 'News', '@ARYNEWSOFFICIAL,@arynewsofficial'),
     yt('Samaa TV', 'News', '@SAMAATV', 'SAMAA TV'),
@@ -309,7 +332,28 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   }
   function isRadio(ch) { return !!ch && ch.kind === 'radio'; }
 
-  function isYT(ch) { return !!ch && String(ch.url).indexOf('yt:') === 0; }
+  function isYT(ch) { return !!ch && (String(ch.url).indexOf('yt:') === 0 || String(ch.url).indexOf('ytv:') === 0); }
+  function isVideo(ch) { return !!ch && String(ch.url).indexOf('ytv:') === 0; } // an episode / recipe, not live
+
+  // Latest full episodes, recipes and highlights from official YouTube channels.
+  // GitHub collects them every 4 hours into feeds.json, so the apps only download one small file.
+  var FEEDS_URL = 'https://github.com/umerbaig312/iptv-home/releases/download/status/feeds.json';
+  var feeds = load('feeds', null) || { t: 0, items: [] };
+  function loadFeeds() {
+    if (PLATFORM === 'web') return;
+    fetchText(FEEDS_URL).then(function (t) {
+      var d = JSON.parse(t);
+      if (d && d.items) { feeds = { t: d.t || 0, items: d.items }; save('feeds', feeds); }
+    }).catch(function () {});
+  }
+  function feedChannels(tab) {
+    var out = [];
+    (feeds.items || []).forEach(function (v) {
+      if (v.tab !== tab) return;
+      out.push({ name: v.title, sub: v.ch, url: 'ytv:' + v.id, logo: 'https://i.ytimg.com/vi/' + v.id + '/mqdefault.jpg', ua: '', ref: '', q: 0, group: v.group });
+    });
+    return out;
+  }
   var canYT = PLATFORM === 'pc' || (PLATFORM === 'android' && !!window.AndroidBridge.resolveYT);
 
   // Extra lists the user can add with one click (no typing needed on the TV)
@@ -370,6 +414,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   }
   function slim(ch) {
     var o = { name: ch.name, url: ch.url, logo: ch.logo || '', ua: ch.ua || '', ref: ch.ref || '', q: ch.q || 0, group: ch.group || '' };
+    if (ch.sub) o.sub = ch.sub;
     if (ch.kind) { o.kind = ch.kind; o.hls = ch.hls || 0; o.cc = ch.cc || ''; o.info = ch.info || ''; }
     return o;
   }
@@ -465,6 +510,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     }).catch(function () {});
   }
   function st(ch) {
+    if (isVideo(ch)) return [1, 0, Math.floor(Date.now() / 60000)];
     var s = status[ch.url];
     if (s && (Date.now() / 60000 - s[2] < CHECK_TTL_MIN)) return s;
     if (!sharedFresh() || isRadio(ch)) return null;
@@ -489,7 +535,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     var add = [], inArr = {};
     for (var i = 0; i < arr.length; i++) {
       var c = arr[i];
-      if (inArr[c.url] || st(c)) continue;
+      if (inArr[c.url] || st(c) || isVideo(c)) continue;
       inArr[c.url] = 1;
       if (queued[c.url] === 2) continue; // being checked right now
       queued[c.url] = 1; add.push(c);
@@ -559,9 +605,10 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   var tileMap = {};
   function updateTile(el, ch) {
     var s = st(ch), q = quality(ch);
-    el.className = 'tile focusable' + (s ? (s[0] ? ' ok' : ' bad') : '');
+    el.className = 'tile focusable' + (isVideo(ch) ? ' vid' : '') + (s ? (s[0] ? ' ok' : ' bad') : '');
     var b = el.querySelector('.q');
-    if (b && isYT(ch)) { b.textContent = '▶ YouTube'; b.className = 'q yt'; }
+    if (b && isVideo(ch)) { b.textContent = '▶ Episode'; b.className = 'q yt'; }
+    else if (b && isYT(ch)) { b.textContent = '▶ YouTube'; b.className = 'q yt'; }
     else if (b) { b.textContent = q >= 1080 ? 'FULL HD' : q >= 720 ? 'HD' : ''; b.className = 'q' + (q >= 1080 ? ' fhd' : ''); }
   }
 
@@ -614,7 +661,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
 
   // ---------- CHANNEL LIST ----------
   var curList = null, curChannels = [], shown = [], shownN = 0, curGroup = null, groups = null;
-  var GROUP_ICONS = { 'Talk': '🎙️', 'Bollywood & Filmi': '🎬', 'Ghazal & Classical': '🎻', 'Oldies': '📻', 'Pop & Hits': '🎵', 'Rock': '🎸', 'Jazz & Blues': '🎷', 'Folk & Regional': '🌾', 'More stations': '📻', News: '📰', Sports: '⚽', Movies: '🎬', Music: '🎵', Kids: '🧸', Religious: '🕌', Entertainment: '🎭', Documentary: '🦁', Cooking: '🍳', Animation: '🐭', Business: '💼', Comedy: '😂', Culture: '🎨', Education: '📚', Family: '👪', General: '📺', Lifestyle: '🌿', Travel: '✈️', Weather: '🌦️', Science: '🔬', Series: '🎞️', Classic: '🎩', Auto: '🚗', Outdoor: '🏕️', Legislative: '🏛️', Shop: '🛍️', Relax: '🌙', Interactive: '🎮', Other: '📺' };
+  var GROUP_ICONS = { 'Dramas': '🎭', 'Talk': '🎙️', 'Bollywood & Filmi': '🎬', 'Ghazal & Classical': '🎻', 'Oldies': '📻', 'Pop & Hits': '🎵', 'Rock': '🎸', 'Jazz & Blues': '🎷', 'Folk & Regional': '🌾', 'More stations': '📻', News: '📰', Sports: '⚽', Movies: '🎬', Music: '🎵', Kids: '🧸', Religious: '🕌', Entertainment: '🎭', Documentary: '🦁', Cooking: '🍳', Animation: '🐭', Business: '💼', Comedy: '😂', Culture: '🎨', Education: '📚', Family: '👪', General: '📺', Lifestyle: '🌿', Travel: '✈️', Weather: '🌦️', Science: '🔬', Series: '🎞️', Classic: '🎩', Auto: '🚗', Outdoor: '🏕️', Legislative: '🏛️', Shop: '🛍️', Relax: '🌙', Interactive: '🎮', Other: '📺' };
   var PAGE = 120;
   function openList(L) {
     curList = L; curChannels = []; curGroup = null; groups = null; radioMode = !!L.radio;
@@ -643,8 +690,8 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     }).then(function (ch) {
       if (curList !== L) return;
       if (canYT) {
-        if (L.id === 'pk') ch = YT_PK.concat(ch);
-        else if (L.id === 'in') ch = YT_IN.concat(ch);
+        if (L.id === 'pk') ch = YT_PK.concat(feedChannels('pk'), ch);
+        else if (L.id === 'in') ch = YT_IN.concat(feedChannels('in'), ch);
         else if (L.id === 'all') ch = YT_PK.concat(YT_IN, ch);
       }
       curChannels = ch;
@@ -656,7 +703,12 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
         if (!gmap[g]) { gmap[g] = 0; order.push(g); } gmap[g]++;
       }
       var lastOnes = { 'Other': 1, 'More stations': 1 };
-      order.sort(function (a, b) { return lastOnes[a] && !lastOnes[b] ? 1 : lastOnes[b] && !lastOnes[a] ? -1 : gmap[b] - gmap[a]; });
+      var firstOnes = ['Dramas', 'News', 'Cooking', 'Sports', 'Religious'];
+      order.sort(function (a, b) {
+        var fa = firstOnes.indexOf(a), fb = firstOnes.indexOf(b);
+        if (fa >= 0 || fb >= 0) return (fa < 0 ? 99 : fa) - (fb < 0 ? 99 : fb);
+        return lastOnes[a] && !lastOnes[b] ? 1 : lastOnes[b] && !lastOnes[a] ? -1 : gmap[b] - gmap[a];
+      });
       enqueue(ch, true); // start checking the whole list in the background
       if (order.length > 1) { groups = order; renderGroups(); } else renderChannels(ch);
       focusFirst();
@@ -795,10 +847,10 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     for (var i = from; i < to; i++) {
       (function (ch, idx) {
         var b = document.createElement('button');
-        b.className = 'tile focusable';
+        b.className = 'tile focusable' + (isVideo(ch) ? ' vid' : '');
         var letter = esc((ch.name || '?').charAt(0).toUpperCase());
         b.innerHTML = '<div class="logo">' + (ch.logo ? '<img loading="lazy" referrerpolicy="no-referrer" alt="" src="' + esc(ch.logo) + '">' : '<span class="ltr">' + letter + '</span>') + '</div>' +
-          '<div class="nm">' + esc(ch.name) + '</div><span class="star' + (isFav(ch) ? '' : ' off') + '">' + (isFav(ch) ? '★' : '☆') + '</span>' +
+          '<div class="nm">' + esc(ch.name) + '</div>' + (ch.sub ? '<div class="sub">' + esc(ch.sub) + '</div>' : '') + '<span class="star' + (isFav(ch) ? '' : ' off') + '">' + (isFav(ch) ? '★' : '☆') + '</span>' +
           '<span class="q"></span>' + (canCheck ? '<span class="dot"></span>' : '');
         tileMap[ch.url] = b; b._ch = ch;
         updateTile(b, ch);
@@ -1173,7 +1225,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     setTimeout(function () {
       var f = focusables(root);
       var pick = null;
-      for (var i = 0; i < f.length; i++) if (f[i].tagName !== 'INPUT' && f[i].id !== 'chanBack' && f[i].id !== 'updCheck') { pick = f[i]; break; }
+      for (var i = 0; i < f.length; i++) if (f[i].tagName !== 'INPUT' && f[i].id !== 'chanBack' && f[i].id !== 'updCheck' && f[i].id !== 'wxBtn') { pick = f[i]; break; }
       if (pick || f[0]) (pick || f[0]).focus();
     }, 30);
   }
@@ -1256,6 +1308,71 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     // the native player hands YouTube channels back to this screen
     playAt: function (i) { if (androidList[i]) play(androidList, i); }
   };
+
+  // ---------- clock + weather (Open-Meteo, free) ----------
+  var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function tickClock() {
+    var d = new Date(), h = d.getHours(), m = d.getMinutes();
+    var t = ((h % 12) || 12) + ':' + (m < 10 ? '0' : '') + m + ' ' + (h < 12 ? 'AM' : 'PM');
+    $('clock').innerHTML = t + '<small>' + DAYS[d.getDay()] + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + '</small>';
+  }
+  function wxIcon(c) {
+    if (c === 0) return ['☀️', 'Sunny'];
+    if (c <= 2) return ['🌤️', 'Partly cloudy'];
+    if (c === 3) return ['☁️', 'Cloudy'];
+    if (c === 45 || c === 48) return ['🌫️', 'Fog'];
+    if (c >= 51 && c <= 57) return ['🌦️', 'Drizzle'];
+    if (c >= 61 && c <= 67) return ['🌧️', 'Rain'];
+    if (c >= 71 && c <= 77) return ['❄️', 'Snow'];
+    if (c >= 80 && c <= 82) return ['🌧️', 'Showers'];
+    if (c === 85 || c === 86) return ['🌨️', 'Snow showers'];
+    if (c >= 95) return ['⛈️', 'Thunderstorm'];
+    return ['🌡️', ''];
+  }
+  var wloc = load('wloc', null), wxData = load('wx', null);
+  function getJSON(u) { return fetchText(u).then(function (t) { return JSON.parse(t); }); }
+  function findLocation() {
+    if (wloc) return Promise.resolve(wloc);
+    return getJSON('https://ipwho.is/').then(function (d) {
+      if (!d || !d.latitude) throw new Error('no location');
+      wloc = { name: d.city || d.region || 'Your city', lat: d.latitude, lon: d.longitude }; save('wloc', wloc); return wloc;
+    }).catch(function () { return { name: 'Karachi', lat: 24.86, lon: 67.01 }; });
+  }
+  function showWeather() {
+    var b = $('wxBtn');
+    if (!wxData) { b.innerHTML = '<span class="wd">🌡️ Weather</span>'; return; }
+    var w = wxIcon(wxData.code);
+    b.innerHTML = '<span class="wi">' + w[0] + '</span><span><div class="wt">' + Math.round(wxData.temp) + '°C</div>' +
+      '<div class="wd">' + esc(wxData.city) + ' · ' + w[1] + ' · ↑' + Math.round(wxData.max) + '° ↓' + Math.round(wxData.min) + '°</div></span>';
+  }
+  function refreshWeather() {
+    findLocation().then(function (L) {
+      return getJSON('https://api.open-meteo.com/v1/forecast?latitude=' + L.lat + '&longitude=' + L.lon +
+        '&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1').then(function (d) {
+        wxData = { city: L.name, temp: d.current.temperature_2m, code: d.current.weather_code, max: d.daily.temperature_2m_max[0], min: d.daily.temperature_2m_min[0] };
+        save('wx', wxData); showWeather();
+      });
+    }).catch(function () { showWeather(); });
+  }
+  function changeCity() {
+    dialog('<h3>🌤️ Weather city</h3><p>Type your city, for example Lahore or Karachi:</p><input id="cityIn" class="focusable" placeholder="City">' +
+      '<div><button class="btn primary focusable" id="cityOk">Save</button><button class="btn focusable" id="cityAuto">Find automatically</button><button class="btn focusable" id="cityNo">Cancel</button></div>');
+    $('cityOk').onclick = function () {
+      var q = $('cityIn').value.trim(); if (!q) return;
+      getJSON('https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=' + encodeURIComponent(q)).then(function (d) {
+        var r = d && d.results && d.results[0];
+        if (!r) { toast('City not found'); return; }
+        wloc = { name: r.name, lat: r.latitude, lon: r.longitude }; save('wloc', wloc);
+        closeDialog(); refreshWeather(); toast('Weather for ' + r.name);
+      }).catch(function () { toast('Could not search. Check the internet.'); });
+    };
+    $('cityAuto').onclick = function () { wloc = null; save('wloc', null); closeDialog(); refreshWeather(); };
+    $('cityNo').onclick = function () { closeDialog(); };
+  }
+  $('wxBtn').onclick = changeCity;
+  tickClock(); setInterval(tickClock, 15000);
+  showWeather(); refreshWeather(); setInterval(refreshWeather, 30 * 60 * 1000);
 
   // ---------- app updates (Android + PC): new versions come from GitHub ----------
   var updating = false, pcCurrent = 0;
@@ -1349,6 +1466,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   renderHome();
   focusFirst();
   loadShared();
+  loadFeeds();
   if (canCheck) {
     enqueue(favs, false);
     if (lists[0]) fetchText(lists[0].url).then(function (t) { enqueue(parseM3U(t), false); }).catch(function () {});

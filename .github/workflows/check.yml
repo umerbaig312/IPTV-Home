@@ -1,7 +1,8 @@
 name: Check channels
 
-# Tests every channel every 4 hours and publishes status.json,
-# so the TV app knows which channels work without testing them itself.
+# Every 4 hours: tests every channel (status.json) and collects the latest
+# episodes / recipes / highlights from official YouTube channels (feeds.json).
+# The apps only download these two small files.
 on:
   schedule:
     - cron: "17 */4 * * *"
@@ -27,6 +28,7 @@ jobs:
         run: |
           rm -rf pc/web && cp -r web pc/web
           cd pc && go build -o ../hometv-check . && cd ..
+          ./hometv-check --feeds feeds.json
           ./hometv-check --check-all status.json web/index.html
       - name: Publish status.json
         env:
@@ -35,4 +37,4 @@ jobs:
           gh release view status >/dev/null 2>&1 || \
             gh release create status --title "Channel status (automatic)" \
               --notes "Updated every 4 hours by the Check channels workflow." --latest=false
-          gh release upload status status.json --clobber
+          gh release upload status status.json feeds.json --clobber

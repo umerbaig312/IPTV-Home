@@ -181,6 +181,7 @@ object Probe {
 
     /** "yt:@handle1,@handle2|search words|Official Name" -> live video id or "" */
     fun resolveYT(u: String): String {
+        if (u.startsWith("ytv:")) return u.removePrefix("ytv:") // one video: nothing to look up
         ytCache[u]?.let { if (System.currentTimeMillis() - it.second < 20 * 60 * 1000) return it.first }
         val parts = u.removePrefix("yt:").split("|")
         val handles = parts[0].split(",").map { it.trim() }.filter { it.isNotEmpty() }

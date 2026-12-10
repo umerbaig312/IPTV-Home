@@ -100,7 +100,8 @@ class PlayerActivity : Activity() {
     }
     private val timeout = Runnable { showError() }
 
-    private fun isYT(c: Channel?) = c != null && c.url.startsWith("yt:")
+    private fun isYT(c: Channel?) = c != null && (c.url.startsWith("yt:") || c.url.startsWith("ytv:"))
+    private fun isVideo(c: Channel?) = c != null && c.url.startsWith("ytv:") // an episode, not a live channel
     private fun current(): Channel? = channels.getOrNull(index)
 
     private val listener = object : Player.Listener {
@@ -287,6 +288,16 @@ class PlayerActivity : Activity() {
                 handler.postDelayed(hideControls, 5000)
             }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                // episodes: ◀ ▶ jump back / forward 15 seconds
+                if (!controlsShown && isVideo(current()) && errorBox.visibility != View.VISIBLE) {
+                    val back = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                    ytWeb?.evaluateJavascript("seekBy(" + (if (back) -15 else 15) + ")", null)
+                    info.text = if (back) "⏪ 15 seconds back" else "⏩ 15 seconds forward"
+                    info.visibility = View.VISIBLE
+                    handler.removeCallbacks(hideInfo)
+                    handler.postDelayed(hideInfo, 1500)
+                    return true
+                }
                 if (!controlsShown) {
                     showControls(true); return true
                 }
@@ -456,7 +467,7 @@ class PlayerActivity : Activity() {
                 when (s) {
                     1 -> { markPlaying(); btnPlay.text = "⏸" } // playing
                     2 -> btnPlay.text = "▶" // paused
-                    0 -> if (!stopped) showError() // the live broadcast ended
+                    0 -> if (stopped) Unit else if (isVideo(current())) showFinished() else showError() // ended
                 }
             }
         }
@@ -528,6 +539,13 @@ class PlayerActivity : Activity() {
         btnPlay.text = "▶"
         info.visibility = View.VISIBLE
         handler.removeCallbacks(hideInfo)
+    }
+
+    private fun showFinished() {
+        handler.removeCallbacks(timeout)
+        errorBox.text = "✅ Finished\n\nPress ⏭ or ▼ for the next one"
+        errorBox.visibility = View.VISIBLE
+        btnPlay.text = "▶"
     }
 
     private fun makeButton(label: String, sizeDp: Int, onClick: () -> Unit): TextView {

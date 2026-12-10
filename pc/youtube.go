@@ -31,7 +31,8 @@ var (
 	liveBadgeHint = []string{`"isLiveNow":true`, `"isLive":true`, `"style":"LIVE"`, `BADGE_STYLE_TYPE_LIVE_NOW`}
 )
 
-func isYT(u string) bool { return strings.HasPrefix(u, "yt:") }
+// "yt:" = a live channel, "ytv:ID" = one video (an episode, recipe, highlights)
+func isYT(u string) bool { return strings.HasPrefix(u, "yt:") || strings.HasPrefix(u, "ytv:") }
 
 // parseYT splits "yt:@a,@b|search words|Owner Name".
 func parseYT(u string) (handles []string, query, owner string) {
@@ -52,6 +53,9 @@ func parseYT(u string) (handles []string, query, owner string) {
 
 // resolveYT returns the id of the live video for a yt: channel, or "".
 func resolveYT(ctx context.Context, u string) string {
+	if strings.HasPrefix(u, "ytv:") {
+		return strings.TrimPrefix(u, "ytv:")
+	}
 	ytMu.Lock()
 	if e, ok := ytCache[u]; ok && time.Since(e.when) < 20*time.Minute {
 		ytMu.Unlock()

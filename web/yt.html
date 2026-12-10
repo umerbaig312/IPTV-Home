@@ -25,6 +25,7 @@ function onYouTubeIframeAPIReady() {
 function loadVid(id) { if (ready) player.loadVideoById(id); }
 function stopVideo() { if (ready) player.stopVideo(); }
 function pauseVideo() { if (ready) player.pauseVideo(); }
+function seekBy(sec) { if (ready) player.seekTo(Math.max(0, player.getCurrentTime() + sec), true); }
 function togglePlay() { if (!ready) return; if (player.getPlayerState() === 1) player.pauseVideo(); else player.playVideo(); }
 </script>
 <script src="https://www.youtube.com/iframe_api"></script>
