@@ -70,6 +70,7 @@ var (
 	channelIDRe   = regexp.MustCompile(`"externalId":"(UC[\w-]{22})"`)
 	chRendererRe  = regexp.MustCompile(`"channelRenderer":\{"channelId":"(UC[\w-]{22})","title":\{"simpleText":"((?:[^"\\]|\\.)*)"`)
 	rssEntryRe    = regexp.MustCompile(`(?s)<entry>(.*?)</entry>`)
+	rssChTitleRe  = regexp.MustCompile(`(?s)<author>\s*<name>(.*?)</name>`)
 	rssVideoIDRe  = regexp.MustCompile(`<yt:videoId>([\w-]{11})</yt:videoId>`)
 	rssTitleRe    = regexp.MustCompile(`(?s)<title>(.*?)</title>`)
 	rssLinkRe     = regexp.MustCompile(`<link rel="alternate" href="([^"]+)"`)
@@ -78,7 +79,23 @@ var (
 	episodeHintRe = regexp.MustCompile(`(?i)episode|\bep\s?\.?\s?\d|\bepi\b|last episode|mega episode|قسط`)
 )
 
-// findChannelID: from the @handle page, else from YouTube's channel search (official name must match).
+// sameChannel: is the YouTube channel's real name the official one we want?
+func sameChannel(real, want string) bool {
+	r, w := norm(real), norm(want)
+	return r != "" && w != "" && (strings.Contains(r, w) || strings.Contains(w, r))
+}
+
+// channelName reads a channel's real name from its feed.
+func channelName(ctx context.Context, id string) string {
+	page := ytGet(ctx, "https://www.youtube.com/feeds/videos.xml?channel_id="+id)
+	if m := rssChTitleRe.FindStringSubmatch(page); m != nil {
+		return html.UnescapeString(strings.TrimSpace(m[1]))
+	}
+	return ""
+}
+
+// findChannelID: from the @handle page, else from YouTube's channel search.
+// Every candidate must carry the official name (an @handle can belong to someone else).
 func findChannelID(ctx context.Context, s feedSource) string {
 	for _, h := range strings.Split(s.Handles, ",") {
 		h = strings.TrimPrefix(strings.TrimSpace(h), "@")
@@ -86,11 +103,19 @@ func findChannelID(ctx context.Context, s feedSource) string {
 			continue
 		}
 		page := ytGet(ctx, "https://www.youtube.com/@"+url.PathEscape(h))
+		id := ""
 		if m := canonChRe.FindStringSubmatch(page); m != nil {
-			return m[1]
+			id = m[1]
+		} else if m := channelIDRe.FindStringSubmatch(page); m != nil {
+			id = m[1]
 		}
-		if m := channelIDRe.FindStringSubmatch(page); m != nil {
-			return m[1]
+		if id == "" {
+			continue
+		}
+		if real := channelName(ctx, id); sameChannel(real, s.Name) {
+			return id
+		} else {
+			fmt.Printf("feed: %q: @%s is %q, not the official channel\n", s.Name, h, real)
 		}
 	}
 	page := ytGet(ctx, "https://www.youtube.com/results?search_query="+url.QueryEscape(s.Name)+"&sp=EgIQAg%253D%253D")
@@ -100,14 +125,13 @@ func findChannelID(ctx context.Context, s feedSource) string {
 		if json.Unmarshal([]byte(`"`+m[2]+`"`), &title) != nil {
 			title = m[2]
 		}
-		if n := norm(title); n == want || strings.HasPrefix(n, want) {
+		if n := norm(title); n == want || strings.HasPrefix(n, want) || sameChannel(title, s.Name) {
 			return m[1]
 		}
 	}
 	return ""
 }
 
-var rssChTitleRe = regexp.MustCompile(`(?s)<author>\s*<name>(.*?)</name>`)
 
 func latestVideos(ctx context.Context, s feedSource, channelID string) []feedItem {
 	// "UULF..." = the channel's full-length videos only (no Shorts, no live); falls back to all uploads
@@ -131,6 +155,7 @@ func latestVideos(ctx context.Context, s feedSource, channelID string) []feedIte
 		}
 		t := strings.TrimSpace(html.UnescapeString(title[1]))
 		if s.Filter == "episodes" && (notEpisodeRe.MatchString(t) || !episodeHintRe.MatchString(t)) {
+			fmt.Printf("feed: %s skipped: %s\n", s.Name, t)
 			continue
 		}
 		pub := ""
