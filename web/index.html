@@ -406,6 +406,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
         var qm = rawName.match(/\((\d{3,4})[pi]\)/i);
         cur.q = qm ? +qm[1] : 0;
         cur.name = cleanName(rawName);
+        if (/\[geo-blocked\]/i.test(rawName)) cur.geo = 1; // only works in its own country
         var re = /([\w-]+)="([^"]*)"/g, m;
         while ((m = re.exec(attrs))) {
           var k = m[1].toLowerCase();
@@ -441,8 +442,37 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   var status = load('status', {});
   var showBroken = false;
   (function prune() { var now = Date.now() / 60000; for (var k in status) if (now - status[k][2] > 24 * 60) delete status[k]; })();
-  var canCheck = PLATFORM === 'pc' || (PLATFORM === 'android' && !!window.AndroidBridge.checkStreams);
-  function st(ch) { var s = status[ch.url]; return s && (Date.now() / 60000 - s[2] < CHECK_TTL_MIN) ? s : null; }
+  // The PC tests channels itself. The TV doesn't (too slow on small TVs): it uses the results
+  // GitHub publishes every 4 hours (status.json), plus what it learns when a channel fails to play.
+  var canCheck = PLATFORM === 'pc';
+  var STATUS_URL = 'https://github.com/umerbaig312/iptv-home/releases/download/status/status.json';
+  var shared = load('shared', null) || { t: 0, ok: {}, bad: {} };
+  function fnv(str) {
+    var h = 0x811c9dc5;
+    for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return ('0000000' + h.toString(16)).slice(-8);
+  }
+  function sharedFresh() { return shared.t && Date.now() / 1000 - shared.t < 3 * 24 * 3600; }
+  function loadShared() {
+    if (PLATFORM === 'web') return;
+    fetchText(STATUS_URL).then(function (t) {
+      var d = JSON.parse(t), bad = {};
+      (d.bad || []).forEach(function (h) { bad[h] = 1; });
+      shared = { t: d.t || 0, ok: d.ok || {}, bad: bad };
+      save('shared', shared);
+      for (var u in tileMap) { var el = tileMap[u]; if (el && el._ch) updateTile(el, el._ch); }
+      lineSoon();
+    }).catch(function () {});
+  }
+  function st(ch) {
+    var s = status[ch.url];
+    if (s && (Date.now() / 60000 - s[2] < CHECK_TTL_MIN)) return s;
+    if (!sharedFresh() || isRadio(ch)) return null;
+    var h = ch._h || (ch._h = fnv(ch.url)), tm = Math.floor(shared.t / 60);
+    if (shared.ok.hasOwnProperty(h)) return [1, shared.ok[h], tm];
+    if (shared.bad[h] && !ch.geo) return [0, 0, tm]; // Pakistan-only channels can look broken from abroad: keep them
+    return null;
+  }
   function isBad(ch) { var s = st(ch); return !!(s && !s[0]); }
   function quality(ch) { var s = st(ch); return Math.max((s && s[1]) || 0, ch.q || 0); }
   var saveStatusT;
@@ -498,18 +528,19 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   function lineSoon() { if (!lineT) lineT = setTimeout(function () { lineT = null; renderCheckLine(); }, 400); }
   function renderCheckLine() {
     var box = $('checkLine');
-    if (!canCheck || screen !== 'chan' || !curChannels.length) { box.innerHTML = ''; return; }
+    if ((!canCheck && !sharedFresh()) || screen !== 'chan' || !curChannels.length || (curList && curList.radio && !canCheck)) { box.innerHTML = ''; return; }
     if (groups && curGroup === null && !$('search').value) {
       updateGroupCounts();
       $('chanTitle').innerHTML = iconHtml(curList) + ' ' + esc(curList.name) + ' <small>' + nCh(groupCount('')) + '</small>';
     }
     var ok = 0, bad = 0, wait = 0;
     for (var i = 0; i < curChannels.length; i++) { var s = st(curChannels[i]); if (!s) wait++; else if (s[0]) ok++; else bad++; }
-    var h = (ok || bad) ? '<span>✅ ' + ok + ' working</span>' : '<span>⏳ Checking which channels work…</span>';
+    var h = (ok || bad || !canCheck) ? '<span>✅ ' + ok + ' working</span>' : '<span>⏳ Checking which channels work…</span>';
     if (bad) h += '<span>⛔ ' + bad + ' not working' + (showBroken ? '' : ' (hidden)') + '</span>';
-    if (wait && (ok || bad)) h += '<span>⏳ checking ' + wait + ' more…</span>';
+    if (wait && (ok || bad) && canCheck) h += '<span>⏳ checking ' + wait + ' more…</span>';
+    if (!canCheck && shared.t) { var hrs = Math.max(0, Math.round((Date.now() / 1000 - shared.t) / 3600)); h += '<span>🕒 checked ' + (hrs < 1 ? 'less than an hour' : hrs + (hrs === 1 ? ' hour' : ' hours')) + ' ago</span>'; }
     if (bad) h += '<button class="btn focusable" id="toggleBroken">' + (showBroken ? 'Hide not working' : 'Show not working') + '</button>';
-    if (!wait) h += '<button class="btn focusable" id="recheck">🔄 Check again</button>';
+    if (!wait && canCheck) h += '<button class="btn focusable" id="recheck">🔄 Check again</button>';
     var focusedId = document.activeElement && document.activeElement.id;
     box.innerHTML = h;
     if ($('toggleBroken')) $('toggleBroken').onclick = function () { showBroken = !showBroken; rerender(); };
@@ -769,7 +800,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
         b.innerHTML = '<div class="logo">' + (ch.logo ? '<img loading="lazy" referrerpolicy="no-referrer" alt="" src="' + esc(ch.logo) + '">' : '<span class="ltr">' + letter + '</span>') + '</div>' +
           '<div class="nm">' + esc(ch.name) + '</div><span class="star' + (isFav(ch) ? '' : ' off') + '">' + (isFav(ch) ? '★' : '☆') + '</span>' +
           '<span class="q"></span>' + (canCheck ? '<span class="dot"></span>' : '');
-        tileMap[ch.url] = b;
+        tileMap[ch.url] = b; b._ch = ch;
         updateTile(b, ch);
         var img = b.querySelector('img');
         if (img) img.onerror = function () { this.parentNode.innerHTML = '<span class="ltr">' + letter + '</span>'; };
@@ -821,8 +852,23 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   var androidList = [];
   function play(list, idx) {
     var ch = list[idx];
+    if (PLATFORM === 'android' && isYT(ch) && window.AndroidBridge.openYouTube) { openYouTubeApp(list, idx); return; }
     if (PLATFORM === 'android' && !isYT(ch) && !isRadio(ch)) { playNative(list, idx); return; }
     openPlayer(list, idx);
+  }
+  // Android: YouTube channels open in the TV's YouTube app (much lighter than playing them in here)
+  function openYouTubeApp(list, idx) {
+    var ch = list[idx];
+    androidList = list;
+    toast('▶ Opening ' + ch.name + ' in YouTube…');
+    new Promise(function (res, rej) { var id = String(++cbn); cbs[id] = { res: res, rej: rej }; window.AndroidBridge.openYouTube(ch.url, id); })
+      .then(function (r) {
+        if (r === 'noapp') { openPlayer(list, idx); return; } // no YouTube app: play it in here
+        last = slim(ch); save('last', last); setStatus(ch, true, 0);
+      }, function () {
+        setStatus(ch, false, 0);
+        toast('😕 ' + ch.name + ' is not live right now');
+      });
   }
   // Android: normal channels play in the phone/TV's own video player
   function playNative(list, idx) {
@@ -1222,7 +1268,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     },
     onUpdate: function (kind, value) { onUpdate(kind, value); },
     // the native player hands YouTube channels back to this screen
-    playAt: function (i) { if (androidList[i]) openPlayer(androidList, i); }
+    playAt: function (i) { if (androidList[i]) play(androidList, i); }
   };
 
   // ---------- app updates (Android + PC): new versions come from GitHub ----------
@@ -1316,6 +1362,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
 
   renderHome();
   focusFirst();
+  loadShared();
   if (canCheck) {
     enqueue(favs, false);
     if (lists[0]) fetchText(lists[0].url).then(function (t) { enqueue(parseM3U(t), false); }).catch(function () {});

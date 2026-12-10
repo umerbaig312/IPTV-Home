@@ -2,7 +2,10 @@ package com.home.tv
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
+import android.webkit.RenderProcessGoneDetail
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
@@ -51,6 +54,17 @@ class MainActivity : Activity() {
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 loader.shouldInterceptRequest(request.url)
+
+            // Small TVs can run out of memory. Then rebuild the screen instead of letting the app close.
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                try {
+                    (view.parent as? android.view.ViewGroup)?.removeView(view)
+                    view.destroy()
+                } catch (_: Exception) {
+                }
+                main.post { recreate() }
+                return true
+            }
         }
         web.addJavascriptInterface(Bridge(), "AndroidBridge")
         web.isFocusable = true
@@ -179,6 +193,26 @@ class MainActivity : Activity() {
             }
         }
 
+        /** Finds the live broadcast and opens it in the TV's (or phone's) YouTube app. */
+        @JavascriptInterface
+        fun openYouTube(url: String, id: String) {
+            io.execute {
+                val vid = try {
+                    Probe.resolveYT(url)
+                } catch (e: Exception) {
+                    ""
+                }
+                main.post {
+                    if (vid.isEmpty()) {
+                        web.evaluateJavascript("HomeTV._cb(" + JSONObject.quote(id) + ",false,'not live')", null)
+                        return@post
+                    }
+                    val result = if (launchYouTube(vid)) "opened" else "noapp"
+                    web.evaluateJavascript("HomeTV._cb(" + JSONObject.quote(id) + ",true," + JSONObject.quote(result) + ")", null)
+                }
+            }
+        }
+
         @JavascriptInterface
         fun play(json: String, index: Int) {
             val arr = JSONArray(json)
@@ -197,6 +231,22 @@ class MainActivity : Activity() {
                 startActivity(Intent(this@MainActivity, PlayerActivity::class.java).putExtra("index", index))
             }
         }
+    }
+
+    private fun launchYouTube(videoId: String): Boolean {
+        val uri = Uri.parse("https://www.youtube.com/watch?v=$videoId")
+        // YouTube for Android TV, then YouTube for phones, then anything that opens YouTube links
+        for (pkg in listOf("com.google.android.youtube.tv", "com.google.android.youtube", null)) {
+            try {
+                val i = Intent(Intent.ACTION_VIEW, uri)
+                if (pkg != null) i.setPackage(pkg)
+                startActivity(i)
+                return true
+            } catch (_: ActivityNotFoundException) {
+            } catch (_: Exception) {
+            }
+        }
+        return false
     }
 
     private fun updateEvent(kind: String, value: String) {

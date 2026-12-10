@@ -1,0 +1,38 @@
+name: Check channels
+
+# Tests every channel every 4 hours and publishes status.json,
+# so the TV app knows which channels work without testing them itself.
+on:
+  schedule:
+    - cron: "17 */4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: channel-check
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+      - name: Test all channels
+        run: |
+          rm -rf pc/web && cp -r web pc/web
+          cd pc && go build -o ../hometv-check . && cd ..
+          ./hometv-check --check-all status.json web/index.html
+      - name: Publish status.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view status >/dev/null 2>&1 || \
+            gh release create status --title "Channel status (automatic)" \
+              --notes "Updated every 4 hours by the Check channels workflow." --latest=false
+          gh release upload status status.json --clobber
