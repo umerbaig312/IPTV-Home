@@ -246,7 +246,35 @@ func uploadDate(ctx context.Context, id string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+var debugKeysRe = regexp.MustCompile(`"(\w*(?:[Tt]ime|[Dd]ate|[Ll]ength|owner|byline)\w*)":\{"(?:simpleText|runs)":(?:"|\[\{"text":")([^"]{0,40})`)
+
+func debugPage(label, page string) {
+	locs := videoRendRe.FindAllStringSubmatchIndex(page, 5)
+	fmt.Printf("debug %s: videoRenderer=%d lockupViewModel=%d richItem=%d\n", label, len(videoRendRe.FindAllStringIndex(page, -1)),
+		strings.Count(page, `"lockupViewModel"`), strings.Count(page, `"richItemRenderer"`))
+	for i, loc := range locs {
+		end := min(len(page), loc[0]+6000)
+		if i+1 < len(locs) {
+			end = locs[i+1][0]
+		}
+		block := page[loc[0]:end]
+		var keys []string
+		for _, m := range debugKeysRe.FindAllStringSubmatch(block, 12) {
+			keys = append(keys, m[1]+"="+m[2])
+		}
+		t := searchTitleRe.FindStringSubmatch(block)
+		title := ""
+		if t != nil {
+			title = t[1]
+		}
+		fmt.Printf("debug %s #%d: %.60s | %s\n", label, i, title, strings.Join(keys, " ; "))
+	}
+}
+
 func parseEpisodes(page string, s feedSource, checkOwner bool) []feedItem {
+	if s.Name == "HUM TV" && os.Getenv("FEEDS_DEBUG") != "" {
+		debugPage(fmt.Sprintf("%s owner=%v", s.Name, checkOwner), page)
+	}
 	locs := videoRendRe.FindAllStringSubmatchIndex(page, -1)
 	type ep struct {
 		it  feedItem
