@@ -26,11 +26,17 @@ jobs:
           gradle-version: "8.11.1"
       - name: Build APK
         run: gradle -p android assembleRelease --stacktrace --no-daemon
-      - run: cp android/app/build/outputs/apk/release/app-release.apk HomeTV.apk
+      - name: Name the APK and write its version
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk HomeTV.apk
+          echo "{\"versionCode\": ${GITHUB_RUN_NUMBER}, \"versionName\": \"1.${GITHUB_RUN_NUMBER}\"}" > version.json
+          cat version.json
       - uses: actions/upload-artifact@v4
         with:
           name: HomeTV-apk
-          path: HomeTV.apk
+          path: |
+            HomeTV.apk
+            version.json
 
   windows:
     name: Windows PC app
@@ -68,7 +74,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest HomeTV.apk HomeTV.exe --title "Home TV (latest)" \
+          gh release create latest HomeTV.apk HomeTV.exe version.json --latest --title "Home TV (latest)" \
             --notes "Android phone + Android TV: HomeTV.apk  ·  Windows PC: HomeTV.exe"
 
   iphone:

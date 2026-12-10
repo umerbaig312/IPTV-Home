@@ -68,6 +68,10 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
 #pq:empty{display:none}
 .star{position:absolute;top:4px;right:6px;font-size:26px;color:#ffcc00;padding:4px;line-height:1}
 .star.off{color:rgba(255,255,255,.35)}
+.updbar{display:flex;align-items:center;width:100%;background:linear-gradient(90deg,#0b6b35,#1d7a7a);border-radius:20px;padding:16px 22px;text-align:left;margin-bottom:14px;font-size:24px;font-weight:bold}
+.updbar .play{font-size:40px;margin-right:16px}
+.bar{height:16px;background:#0f1630;border-radius:8px;overflow:hidden;margin:6px 0 18px}
+.bar div{height:100%;width:0;background:#2f6bff;transition:width .3s}
 .continue{display:flex;align-items:center;width:100%;background:linear-gradient(90deg,#2f6bff,#6b2fa3);border-radius:20px;padding:18px 22px;text-align:left;margin-bottom:6px}
 .continue .play{font-size:44px;margin-right:18px}
 .continue .t1{font-size:18px;opacity:.85}.continue .t2{font-size:28px;font-weight:bold}
@@ -119,11 +123,13 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
 
 <!-- HOME -->
 <div id="home" class="screen on">
-  <div class="topbar"><h1>📺 Home TV</h1></div>
+  <div class="topbar"><h1>📺 Home TV</h1><span id="updTop"></span></div>
+  <div id="updateBox"></div>
   <div id="continueBox"></div>
   <div id="favBox"></div>
   <h2>Channel lists</h2>
   <div id="listGrid" class="grid big"></div>
+  <div class="hint" id="verLine" style="margin-top:30px"></div>
 </div>
 
 <!-- CHANNELS -->
@@ -949,7 +955,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     setTimeout(function () {
       var f = focusables(root);
       var pick = null;
-      for (var i = 0; i < f.length; i++) if (f[i].tagName !== 'INPUT' && f[i].id !== 'chanBack') { pick = f[i]; break; }
+      for (var i = 0; i < f.length; i++) if (f[i].tagName !== 'INPUT' && f[i].id !== 'chanBack' && f[i].id !== 'updCheck' && f[i].id !== 'contBtn') { pick = f[i]; break; }
       if (pick || f[0]) (pick || f[0]).focus();
     }, 30);
   }
@@ -1028,9 +1034,61 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
       } catch (e) {}
       if (screen === 'home') renderHome();
     },
+    onUpdate: function (kind, value) { onUpdate(kind, value); },
     // the native player hands YouTube channels back to this screen
     playAt: function (i) { if (androidList[i]) openPlayer(androidList, i); }
   };
+
+  // ---------- app updates (Android): new versions come from GitHub ----------
+  var updating = false;
+  function appVersion() { try { return window.AndroidBridge.appVersion() || 0; } catch (e) { return 0; } }
+  function checkUpdate(manual) {
+    if (PLATFORM !== 'android' || !window.AndroidBridge.checkUpdate) return;
+    if (manual) toast('Checking for a new version…');
+    new Promise(function (res, rej) { var id = String(++cbn); cbs[id] = { res: res, rej: rej }; window.AndroidBridge.checkUpdate(id); })
+      .then(function (t) {
+        var v = JSON.parse(t), cur = appVersion();
+        if (v.versionCode > cur) {
+          $('updateBox').innerHTML = '<button class="updbar focusable" id="updNow"><span class="play">⬆</span><span>New version ' + esc(v.versionName) + ' is ready. Press here to update.</span></button>';
+          $('updNow').onclick = startUpdate;
+          if (manual) { $('updNow').focus(); }
+        } else {
+          $('updateBox').innerHTML = '';
+          if (manual) toast('✅ You have the newest version (1.' + cur + ')');
+        }
+      }).catch(function () { if (manual) toast('Could not check for updates. Check the internet.'); });
+  }
+  function startUpdate() {
+    if (updating) return;
+    updating = true;
+    dialog('<h3>⬆ Updating Home TV</h3><p id="updMsg">Downloading the new version…</p><div class="bar"><div id="updBar"></div></div><button class="btn focusable" id="updCancel">Close</button>');
+    $('updCancel').onclick = function () { closeDialog(); };
+    window.AndroidBridge.installUpdate();
+  }
+  function onUpdate(kind, value) {
+    var m = $('updMsg');
+    if (kind === 'progress') { if (m) m.textContent = 'Downloading the new version… ' + value + '%'; if ($('updBar')) $('updBar').style.width = value + '%'; return; }
+    updating = false;
+    if (kind === 'installing') {
+      if (m) m.innerHTML = 'Download finished. On the next screen press <b>Install</b>.<br>Home TV will close and open again with the new version.';
+      if ($('updBar')) $('updBar').style.width = '100%';
+    } else if (kind === 'permission') {
+      dialog('<h3>One-time step</h3><p>Android needs your permission for Home TV to install its updates.</p>' +
+        '<p>On the next screen, switch <b>Allow from this source</b> (or "Install unknown apps") <b>ON</b> for Home TV, then press <b>Back</b> and press Update again.</p>' +
+        '<button class="btn primary focusable" id="permOk">OK</button>');
+      $('permOk').onclick = function () { closeDialog(); };
+    } else if (kind === 'error') {
+      dialog('<h3>😕 Update did not work</h3><p>Please check the internet and try again.</p><button class="btn primary focusable" id="updRetry">Try again</button><button class="btn focusable" id="updClose">Close</button>');
+      $('updRetry').onclick = startUpdate;
+      $('updClose').onclick = function () { closeDialog(); };
+    }
+  }
+  if (PLATFORM === 'android' && window.AndroidBridge.checkUpdate) {
+    $('updTop').innerHTML = '<button class="btn focusable" id="updCheck">⟳ Check for update</button>';
+    $('updCheck').onclick = function () { checkUpdate(true); };
+    $('verLine').textContent = 'Home TV version 1.' + appVersion();
+    setTimeout(function () { checkUpdate(false); }, 1500);
+  }
 
   // PC app: tell the little server we are still open
   if (PLATFORM === 'pc') { var ping = function () { fetch('/api/ping').catch(function () {}); }; ping(); setInterval(ping, 20000); }

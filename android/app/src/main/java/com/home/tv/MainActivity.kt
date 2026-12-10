@@ -136,6 +136,49 @@ class MainActivity : Activity() {
             }
         }
 
+        // ---------- app updates ----------
+        @JavascriptInterface
+        fun appVersion(): Int = Updater.currentVersion(this@MainActivity)
+
+        @JavascriptInterface
+        fun checkUpdate(id: String) {
+            io.execute {
+                var ok = true
+                val text = try {
+                    Updater.latest().toString()
+                } catch (e: Exception) {
+                    ok = false; e.toString()
+                }
+                val js = "HomeTV._cb(" + JSONObject.quote(id) + "," + ok + "," + JSONObject.quote(text) + ")"
+                main.post { web.evaluateJavascript(js, null) }
+            }
+        }
+
+        @JavascriptInterface
+        fun installUpdate() {
+            val act = this@MainActivity
+            if (!Updater.canInstall(act)) {
+                updateEvent("permission", "")
+                main.post { Updater.openInstallPermission(act) }
+                return
+            }
+            io.execute {
+                try {
+                    val file = Updater.downloadApk(act) { pct -> updateEvent("progress", pct.toString()) }
+                    updateEvent("installing", "")
+                    main.post {
+                        try {
+                            Updater.install(act, file)
+                        } catch (e: Exception) {
+                            updateEvent("error", e.toString())
+                        }
+                    }
+                } catch (e: Exception) {
+                    updateEvent("error", e.toString())
+                }
+            }
+        }
+
         @JavascriptInterface
         fun play(json: String, index: Int) {
             val arr = JSONArray(json)
@@ -154,6 +197,11 @@ class MainActivity : Activity() {
                 startActivity(Intent(this@MainActivity, PlayerActivity::class.java).putExtra("index", index))
             }
         }
+    }
+
+    private fun updateEvent(kind: String, value: String) {
+        val js = "window.HomeTV && HomeTV.onUpdate(" + JSONObject.quote(kind) + "," + JSONObject.quote(value) + ")"
+        main.post { web.evaluateJavascript(js, null) }
     }
 
     private fun download(start: String): String {
