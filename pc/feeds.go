@@ -29,7 +29,7 @@ type feedSource struct {
 
 var feedSources = []feedSource{
 	// Pakistani dramas: full episodes
-	{"pk", "Dramas", "HUM TV", "@HUMTVPakistan,@humtvpk", 15, "episodes"},
+	{"pk", "Dramas", "HUM TV", "@HUMTV,@humtvpakistan,@HUMTVofficial,@humtvpk", 15, "episodes"},
 	{"pk", "Dramas", "ARY Digital", "@ARYDigitalasia,@ARYDigital", 15, "episodes"},
 	{"pk", "Dramas", "HAR PAL GEO", "@HarPalGeo", 15, "episodes"},
 	{"pk", "Dramas", "Green TV Entertainment", "@GreenTVEntertainment", 12, "episodes"},
@@ -75,7 +75,7 @@ var (
 	rssLinkRe     = regexp.MustCompile(`<link rel="alternate" href="([^"]+)"`)
 	rssPubRe      = regexp.MustCompile(`<published>([^<]+)</published>`)
 	notEpisodeRe  = regexp.MustCompile(`(?i)teaser|promo|\bost\b|behind the scenes|\bbts\b|#shorts|trailer|review|reaction|making of`)
-	episodeHintRe = regexp.MustCompile(`(?i)episode|\bep\s?\d|\bepi\b|last episode|mega episode`)
+	episodeHintRe = regexp.MustCompile(`(?i)episode|\bep\s?\.?\s?\d|\bepi\b|last episode|mega episode|قسط`)
 )
 
 // findChannelID: from the @handle page, else from YouTube's channel search (official name must match).
@@ -107,8 +107,17 @@ func findChannelID(ctx context.Context, s feedSource) string {
 	return ""
 }
 
+var rssChTitleRe = regexp.MustCompile(`(?s)<author>\s*<name>(.*?)</name>`)
+
 func latestVideos(ctx context.Context, s feedSource, channelID string) []feedItem {
-	page := ytGet(ctx, "https://www.youtube.com/feeds/videos.xml?channel_id="+channelID)
+	// "UULF..." = the channel's full-length videos only (no Shorts, no live); falls back to all uploads
+	page := ytGet(ctx, "https://www.youtube.com/feeds/videos.xml?playlist_id=UULF"+strings.TrimPrefix(channelID, "UC"))
+	if !strings.Contains(page, "<entry>") {
+		page = ytGet(ctx, "https://www.youtube.com/feeds/videos.xml?channel_id="+channelID)
+	}
+	if m := rssChTitleRe.FindStringSubmatch(page); m != nil {
+		fmt.Printf("feed: %q is YouTube channel %q\n", s.Name, html.UnescapeString(strings.TrimSpace(m[1])))
+	}
 	var out []feedItem
 	for _, e := range rssEntryRe.FindAllStringSubmatch(page, -1) {
 		body := e[1]
