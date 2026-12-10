@@ -119,7 +119,6 @@ func findChannelID(ctx context.Context, s feedSource) string {
 		}
 	}
 	page := ytGet(ctx, "https://www.youtube.com/results?search_query="+url.QueryEscape(s.Name)+"&sp=EgIQAg%253D%253D")
-	want := norm(s.Name)
 	for _, m := range chRendererRe.FindAllStringSubmatch(page, 20) {
 		var title string
 		if json.Unmarshal([]byte(`"`+m[2]+`"`), &title) != nil {
