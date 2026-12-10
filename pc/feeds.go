@@ -75,6 +75,7 @@ var (
 	rssLinkRe     = regexp.MustCompile(`<link rel="alternate" href="([^"]+)"`)
 	rssPubRe      = regexp.MustCompile(`<published>([^<]+)</published>`)
 	notEpisodeRe  = regexp.MustCompile(`(?i)teaser|promo|\bost\b|behind the scenes|\bbts\b|#shorts|trailer|review|reaction|making of`)
+	dramaClipRe   = regexp.MustCompile(`(?i)scene|moment|\bclip|recap|best of|highlight|funny|unforgettable|heart ?broken|reaction|#shorts|\bbts\b`)
 	episodeHintRe = regexp.MustCompile(`(?i)episode|\bep\s?\.?\s?\d|\bepi\b|last episode|mega episode|قسط`)
 )
 
@@ -166,10 +167,15 @@ func dramaEpisodes(ctx context.Context, s feedSource, channelID string) []feedIt
 	// 1) YouTube search sorted by upload date: newest first, with dates; only the official channel's videos
 	sorted := ytGet(ctx, "https://www.youtube.com/results?search_query="+url.QueryEscape(s.Name+" episode")+"&sp=CAI%253D")
 	if eps := parseEpisodes(sorted, s, true); len(eps) >= 3 {
+		fmt.Printf("feed: %s: %d episodes from date-sorted search\n", s.Name, len(eps))
 		return eps
+	} else {
+		fmt.Printf("feed: %s: date-sorted search gave %d (page %d KB)\n", s.Name, len(eps), len(sorted)/1024)
 	}
 	// 2) search inside the channel, then read each episode's real upload date from its own page
-	cands := parseEpisodes(ytGet(ctx, "https://www.youtube.com/channel/"+channelID+"/search?query=episode"), s, false)
+	cpage := ytGet(ctx, "https://www.youtube.com/channel/"+channelID+"/search?query=episode")
+	cands := parseEpisodes(cpage, s, false)
+	fmt.Printf("feed: %s: channel search page %d KB, %d full-length candidates\n", s.Name, len(cpage)/1024, len(cands))
 	if len(cands) > 25 {
 		cands = cands[:25]
 	}
@@ -188,7 +194,11 @@ func dramaEpisodes(ctx context.Context, s feedSource, channelID string) []feedIt
 			defer wg.Done()
 			defer func() { <-sem }()
 			t, ok := uploadDate(ctx, c.ID)
-			if !ok || time.Since(t) > 21*24*time.Hour {
+			if !ok {
+				fmt.Printf("feed: %s: no date found for %s\n", s.Name, c.ID)
+				return
+			}
+			if time.Since(t) > 21*24*time.Hour {
 				return
 			}
 			c.Pub = t.UTC().Format(time.RFC3339)
@@ -198,6 +208,7 @@ func dramaEpisodes(ctx context.Context, s feedSource, channelID string) []feedIt
 		}(c)
 	}
 	wg.Wait()
+	fmt.Printf("feed: %s: %d of %d candidates are from the last 3 weeks\n", s.Name, len(out), len(cands))
 	sort.SliceStable(out, func(i, j int) bool { return out[i].t.After(out[j].t) })
 	var res []feedItem
 	for _, d := range out {
@@ -290,7 +301,7 @@ func parseEpisodes(page string, s feedSource, checkOwner bool) []feedItem {
 		if !dated {
 			age = i // unknown date: keep the search order (dates are looked up afterwards)
 		}
-		if secs < 15*60 || notEpisodeRe.MatchString(title) || (dated && age > 21*86400) {
+		if secs < 15*60 || notEpisodeRe.MatchString(title) || dramaClipRe.MatchString(title) || !episodeHintRe.MatchString(title) || (dated && age > 21*86400) {
 			continue
 		}
 		seen[id] = true
