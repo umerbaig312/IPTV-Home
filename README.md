@@ -11,7 +11,7 @@ One screen, used everywhere:
 | iPhone | A web app you add to the home screen from Safari |
 
 ## Built-in channel lists
-**Pakistani · Indian · All channels.** Each one opens to big category buttons (News, Entertainment, Movies, Sports, Kids, Religious…) plus "Show all".
+**Pakistani · Indian · English.** (English = English-language channels from every country except Pakistan and India.) Each one opens to big category buttons (News, Entertainment, Movies, Sports, Kids, Religious…) plus "Show all".
 More lists (News, Sports, Movies, Urdu, Religious, Kids, Music, UK, UAE, Saudi…) can be added with one click from **＋ Add a list**. You can also paste any `.m3u` link there.
 
 ## Official YouTube live channels

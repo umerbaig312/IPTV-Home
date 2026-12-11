@@ -215,7 +215,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   var DEFAULT_LISTS = [
     { id: 'pk',  icon: '🇵🇰', name: 'Pakistani channels', color: '#0b6b35', url: B + 'countries/pk.m3u' },
     { id: 'in',  icon: '🇮🇳', name: 'Indian channels',    color: '#b3561b', url: B + 'countries/in.m3u' },
-    { id: 'all', icon: '🌍', name: 'All channels',       color: '#1e4fa3', url: B + 'index.m3u' }
+    { id: 'en',  icon: '🌍', name: 'English channels',   color: '#1e4fa3', url: B + 'languages/eng.m3u' }
   ];
   // Official live channels on YouTube. Format: yt:@handle,@handle2|words to search|official channel name
   function yt(name, group, handles, owner, q) {
@@ -415,6 +415,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   function load(k, d) { try { var v = localStorage.getItem('hometv.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
   function save(k, v) { try { localStorage.setItem('hometv.' + k, JSON.stringify(v)); } catch (e) {} }
   var lists = load('lists3', null) || DEFAULT_LISTS.slice();
+  lists = lists.map(function (l) { return l.id === 'all' ? DEFAULT_LISTS[2] : l; });
   var favs = load('favs', []);
   var last = load('last', null);
   var counts = load('counts', {});
@@ -479,6 +480,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
         while ((m = re.exec(attrs))) {
           var k = m[1].toLowerCase();
           if (k === 'tvg-logo') cur.logo = m[2];
+          else if (k === 'tvg-id') { var cm = m[2].match(/\.([a-z]{2})(@|$)/i); if (cm) cur.cc = cm[1].toLowerCase(); }
           else if (k === 'group-title') cur.group = m[2];
           else if (k === 'http-referrer' || k === 'http-referer') cur.ref = m[2];
           else if (k === 'http-user-agent') cur.ua = m[2];
@@ -734,6 +736,9 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
         if (L.id === 'pk') ch = YT_PK.concat(ch);
         else if (L.id === 'in') ch = YT_IN.concat(ch);
         else if (L.id === 'all') ch = YT_PK.concat(YT_IN, ch);
+      }
+      if (L.id === 'en') {
+        ch = ch.filter(function (c) { return c.cc !== 'pk' && c.cc !== 'in'; });
       }
       curChannels = ch;
       counts[L.url] = ch.length; save('counts', counts);
