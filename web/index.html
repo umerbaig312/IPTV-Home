@@ -75,6 +75,33 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
 .updbar .play{font-size:40px;margin-right:16px}
 .bar{height:16px;background:#0f1630;border-radius:8px;overflow:hidden;margin:6px 0 18px}
 .bar div{height:100%;width:0;background:#2f6bff;transition:width .3s}
+/* mini screen: video top-left, info on the right, channel row below */
+#player.mini{background:#0b1020}
+#player.mini #video,#player.mini #ytbox,#player.mini #radioCard,#mclick{position:absolute;left:24px;top:24px;width:56vw;height:31.5vw;right:auto;bottom:auto;border-radius:14px;overflow:hidden}
+#player.mini #video{background:#000}
+#mclick{display:none;z-index:5;cursor:pointer}
+#player.mini #mclick{display:block}
+#player.mini #pbar,#player.mini #pctl{display:none}
+#player.mini #pmsg{left:calc(24px + 28vw);top:calc(24px + 15.75vw);bottom:auto;transform:translate(-50%,-50%);max-width:52vw;padding:16px 20px;z-index:6}
+#player.mini #pmsg .big{font-size:20px;margin-bottom:10px}
+#player.mini #pmsg .btn{font-size:17px;padding:8px 14px}
+#player.mini #radioCard .rlogo{width:110px;height:110px;font-size:60px;border-radius:18px}
+#player.mini #radioCard .rname{font-size:26px;margin-top:12px}
+#player.mini #radioCard .rinfo{font-size:16px}
+#player.mini #radioCard .eq{height:30px;margin-top:12px}
+#minfo,#mstrip{display:none}
+#player.mini #minfo{display:block;position:absolute;left:calc(56vw + 52px);right:24px;top:24px;height:31.5vw;overflow:hidden}
+#minfo .mnum{font-size:20px;color:#9aa6c7}
+#minfo .mname{font-size:40px;font-weight:bold;line-height:1.15;margin:8px 0 10px;max-height:3.5em;overflow:hidden}
+#minfo .msub{font-size:20px;color:#cfd7f0;margin-bottom:14px}
+#minfo .mstat{font-size:22px;margin-bottom:14px}
+#minfo .mclock{font-size:30px;font-weight:bold;margin-bottom:10px}
+#minfo .hint{font-size:16px}
+#player.mini #mstrip{display:flex;position:absolute;left:0;right:0;bottom:0;top:calc(31.5vw + 48px);overflow-x:auto;overflow-y:hidden;padding:10px 24px;align-items:flex-start}
+#mstrip .tile{flex:0 0 190px;margin-right:16px}
+#mstrip .tile .num{position:absolute;top:6px;left:8px;font-size:14px;font-weight:bold;background:#0b1020;padding:2px 7px;border-radius:6px}
+#mstrip .tile.playing{background:#2f6bff}
+#mstrip .tile.playing .nm:before{content:"▶ "}
 #radioCard{position:absolute;top:0;left:0;right:0;bottom:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 40%,#1e2a55,#05070f 70%);text-align:center;padding:20px}
 #player.radio #radioCard{display:flex}
 #player.radio #radioCard{bottom:56px} /* keep the volume bar visible */
@@ -191,6 +218,9 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     <button class="btn focusable" id="pFav">☆</button>
     <button class="btn focusable" id="pFull" title="Full screen (F)">⛶</button>
   </div>
+  <div id="mclick" title="Full screen"></div>
+  <div id="minfo"><div class="mnum" id="mNum"></div><div class="mname" id="mName"></div><div class="msub" id="mSub"></div><div class="mstat" id="mStat"></div><div class="mclock" id="mClock"></div><div class="hint">Press OK again on the playing channel (or double-click) for full screen.<br>Back = channel list.</div></div>
+  <div id="mstrip"></div>
   <div id="pctl">
     <button class="focusable" id="cPrev" title="Previous channel">⏮</button>
     <button class="focusable" id="cPlay" title="Play / Pause (Space)">⏸</button>
@@ -659,7 +689,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     cb.innerHTML = '';
     if (last && last.url) {
       cb.innerHTML = '<button class="continue focusable" id="contBtn"><span class="play">▶</span><span><div class="t1">' + (isRadio(last) ? 'Continue listening' : 'Continue watching') + '</div><div class="t2">' + esc(last.name) + '</div></span></button>';
-      $('contBtn').onclick = function () { play([last], 0); };
+      $('contBtn').onclick = function () { play([last], 0, 'Continue watching'); };
     }
     var fb = $('favBox');
     fb.innerHTML = '';
@@ -988,17 +1018,19 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
 
   // ---------- PLAY ----------
   var androidList = [];
-  function play(list, idx) {
+  function play(list, idx, title) {
     var ch = list[idx];
+    title = title || currentTitle();
     // Android: TV channels AND YouTube channels play in the TV player (radio plays in here)
-    if (PLATFORM === 'android' && !isRadio(ch)) { playNative(list, idx); return; }
-    openPlayer(list, idx);
+    if (PLATFORM === 'android' && !isRadio(ch)) { playNative(list, idx, title); return; }
+    openPlayer(list, idx, title);
   }
   // Android: normal channels play in the phone/TV's own video player
-  function playNative(list, idx) {
+  function playNative(list, idx, title) {
     androidList = list;
     last = slim(list[idx]); save('last', last);
-    window.AndroidBridge.play(JSON.stringify(list.map(slim)), idx);
+    if (window.AndroidBridge.play2) window.AndroidBridge.play2(JSON.stringify(list.map(slim)), idx, title || currentTitle());
+    else window.AndroidBridge.play(JSON.stringify(list.map(slim)), idx);
   }
 
   // ---- web player (PC + iPhone + browser) ----
@@ -1015,13 +1047,80 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     });
     return hlsLoading;
   }
-  function openPlayer(list, idx) {
-    pList = list; pIdx = idx;
-    $('player').className = 'on';
+  var pMini = true, pTitle = '', stripFrom = 0, stripTo = 0;
+  function openPlayer(list, idx, title) {
+    pList = list; pIdx = idx; pMini = true;
+    pTitle = title || currentTitle();
+    $('player').className = 'on mini';
     screen = 'player';
     playIndex(idx);
     showBar();
+    renderStrip(pIdx, true);
   }
+  function currentTitle() {
+    if ($('chan').className.indexOf('on') >= 0 && curList) return curList.name + (curGroup && curGroup !== '*' ? ' · ' + curGroup : '');
+    return 'My channels';
+  }
+  // ---- mini screen ----
+  function goFull() { pMini = false; $('player').classList.remove('mini'); showBar(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }
+  function goMini() { pMini = true; $('player').classList.add('mini'); renderStrip(pIdx, true); }
+  function stripTile(i) {
+    var ch = pList[i];
+    var letter = esc((ch.name || '?').charAt(0).toUpperCase());
+    return '<button class="tile focusable' + (isVideo(ch) ? ' vid' : '') + (i === pIdx ? ' playing' : '') + '" data-si="' + i + '"><span class="num">' + (i + 1) + '</span>' +
+      '<div class="logo">' + (ch.logo ? '<img loading="lazy" referrerpolicy="no-referrer" alt="" src="' + esc(ch.logo) + '" onerror="this.outerHTML=\'<span class=ltr>' + letter + '</span>\'">' : '<span class="ltr">' + letter + '</span>') + '</div>' +
+      '<div class="nm">' + esc(ch.name) + '</div></button>';
+  }
+  // only a window of channels around the current one is on screen (keeps small TVs fast)
+  function renderStrip(center, focusIt) {
+    var n = pList.length, W = 20;
+    stripFrom = Math.max(0, Math.min(center - W, n - (2 * W + 1)));
+    stripTo = Math.min(n, stripFrom + 2 * W + 1);
+    var h = '';
+    for (var i = stripFrom; i < stripTo; i++) h += stripTile(i);
+    var box = $('mstrip');
+    box.innerHTML = h;
+    var els = box.querySelectorAll('[data-si]');
+    for (var j = 0; j < els.length; j++) {
+      els[j].onclick = function () { stripClick(+this.getAttribute('data-si')); };
+      els[j].ondblclick = function () { var k = +this.getAttribute('data-si'); if (k !== pIdx) playIndex(k); goFull(); };
+      els[j].onfocus = function () {
+        var k = +this.getAttribute('data-si');
+        this.scrollIntoView({ block: 'nearest', inline: 'center' });
+        if ((k - stripFrom < 3 && stripFrom > 0) || (stripTo - k <= 3 && stripTo < pList.length)) {
+          setTimeout(function () { renderStrip(k, true); }, 0);
+        }
+      };
+    }
+    if (focusIt) focusStrip(center);
+  }
+  function focusStrip(i) {
+    var el = $('mstrip').querySelector('[data-si="' + i + '"]');
+    if (!el) { renderStrip(i, false); el = $('mstrip').querySelector('[data-si="' + i + '"]'); }
+    if (el && el !== document.activeElement) { el.focus(); el.scrollIntoView({ block: 'nearest', inline: 'center' }); }
+  }
+  function markStrip() {
+    var els = $('mstrip').querySelectorAll('[data-si]');
+    for (var j = 0; j < els.length; j++) els[j].classList.toggle('playing', +els[j].getAttribute('data-si') === pIdx);
+  }
+  function stripClick(i) {
+    if (i === pIdx && !pStopped) { goFull(); return; }
+    playIndex(i);
+  }
+  function miniInfo(state) {
+    var ch = pList[pIdx]; if (!ch) return;
+    $('mNum').textContent = 'Channel ' + (pIdx + 1) + ' of ' + pList.length;
+    $('mName').textContent = ch.name;
+    $('mSub').textContent = (ch.sub ? ch.sub + ' · ' : '') + pTitle;
+    $('mStat').innerHTML = state === 'playing' ? (isRadio(ch) ? '📻 Playing' : '▶ Playing') : state === 'failed' ? '😕 Not working right now' : state === 'stopped' ? '⏹ Stopped' : '⏳ Loading…';
+    tickMiniClock();
+  }
+  function tickMiniClock() {
+    var d = new Date(), h = d.getHours(), m = d.getMinutes();
+    $('mClock').textContent = '🕒 ' + ((h % 12) || 12) + ':' + (m < 10 ? '0' : '') + m + ' ' + (h < 12 ? 'AM' : 'PM');
+  }
+  setInterval(function () { if (screen === 'player' && pMini) tickMiniClock(); }, 20000);
+  $('mclick').onclick = goFull;
   var ytFrame = null, ytListenT = null, ytPlaying = false, pStopped = false;
   function stopYT() {
     clearInterval(ytListenT); ytListenT = null; ytPlaying = false;
@@ -1032,7 +1131,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     if (ytFrame && ytFrame.contentWindow) ytFrame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: func, args: [] }), '*');
   }
   function playYT(ch) {
-    $('player').className = 'on yt';
+    $('player').classList.add('yt');
     var lookup = PLATFORM === 'android'
       ? new Promise(function (res, rej) { var id = String(++cbn); cbs[id] = { res: res, rej: rej }; window.AndroidBridge.resolveYT(ch.url, id); }).then(function (vid) { return { id: vid }; })
       : fetch('/api/yt?u=' + encodeURIComponent(ch.url)).then(function (r) { if (!r.ok) throw new Error('not live'); return r.json(); });
@@ -1058,7 +1157,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     if (d.event === 'onError') { failed(); return; }
     var stt = d.info && typeof d.info === 'object' ? d.info.playerState : (d.event === 'onStateChange' ? d.info : undefined);
     if (stt === 1) { // playing
-      if (!ytPlaying) { ytPlaying = true; clearTimeout(pTimer); msg(''); var ch = pList[pIdx]; if (ch) { last = slim(ch); save('last', last); setStatus(ch, true, 0); } }
+      if (!ytPlaying) { ytPlaying = true; clearTimeout(pTimer); msg(''); miniInfo('playing'); var ch = pList[pIdx]; if (ch) { last = slim(ch); save('last', last); setStatus(ch, true, 0); } }
       setPlayIcon(true);
     } else if (stt === 2) setPlayIcon(false);
   });
@@ -1093,7 +1192,9 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     $('pq').textContent = '';
     stopVideo();
     pStopped = false; setPlayIcon(true);
-    $('player').className = 'on' + (isRadio(ch) ? ' radio' : '');
+    $('player').className = 'on' + (pMini ? ' mini' : '') + (isRadio(ch) ? ' radio' : '');
+    miniInfo('loading');
+    if (pMini) { if (pIdx < stripFrom || pIdx >= stripTo) renderStrip(pIdx, false); markStrip(); }
     if (isRadio(ch)) {
       $('rLogo').innerHTML = ch.logo ? '<img alt="" referrerpolicy="no-referrer" src="' + esc(ch.logo) + '" onerror="this.outerHTML=\'📻\'">' : '📻';
       $('rName').textContent = ch.name;
@@ -1147,7 +1248,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     });
   }
   video.addEventListener('playing', function () {
-    clearTimeout(pTimer); msg('');
+    clearTimeout(pTimer); msg(''); miniInfo('playing');
     if (pList[pIdx]) {
       last = slim(pList[pIdx]); save('last', last);
       var hh = video.videoHeight || 0;
@@ -1160,6 +1261,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     clearTimeout(pTimer);
     if (screen !== 'player') return;
     if (pList[pIdx]) setStatus(pList[pIdx], false, 0);
+    miniInfo('failed');
     var mixed = PLATFORM === 'web' && (isYT(pList[pIdx]) || (location.protocol === 'https:' && /^http:/i.test((pList[pIdx] || {}).url || '')));
     msg('<div class="big">😕 This channel is not working right now.</div>' +
       (mixed ? '<div class="hint">This channel only works in the PC or Android app.</div>' : '') +
@@ -1167,7 +1269,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     $('mNext').onclick = function () { playIndex(pIdx + 1, 1); };
     $('mRetry').onclick = function () { playIndex(pIdx); };
     $('mBack').onclick = function () { back(); };
-    if (pList.length > 1) $('mNext').focus(); else $('mRetry').focus();
+    if (pMini) focusStrip(pIdx); else if (pList.length > 1) $('mNext').focus(); else $('mRetry').focus();
     stopVideoKeepMsg();
   }
   function stopVideoKeepMsg() { if (hls) { try { hls.destroy(); } catch (e) {} hls = null; } stopYT(); setPlayIcon(false); }
@@ -1199,6 +1301,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   }
   function stopPlayback() {
     stopVideo(); pStopped = true; setPlayIcon(false);
+    miniInfo('stopped');
     msg('<div class="big">⏹ Stopped</div><button class="btn primary focusable" id="mPlay">▶ Play</button>');
     $('mPlay').onclick = function () { playIndex(pIdx); };
     $('cPlay').focus();
@@ -1216,7 +1319,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen(); // iPhone
   }
   ['mousemove', 'touchstart', 'click'].forEach(function (ev) { $('player').addEventListener(ev, showBar); });
-  video.addEventListener('dblclick', fullscreen);
+  video.addEventListener('dblclick', function () { if (pMini) goFull(); else fullscreen(); });
   $('pBack').onclick = function () { back(); };
   $('pPrev').onclick = function () { playIndex(pIdx - 1, -1); };
   $('pNext').onclick = function () { playIndex(pIdx + 1, 1); };
@@ -1279,7 +1382,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   // ---------- back ----------
   function back() {
     if ($('dlg').className) { closeDialog(); return true; }
-    if (screen === 'player') { closePlayer(); return true; }
+    if (screen === 'player') { if (!pMini) { goMini(); return true; } closePlayer(); return true; }
     if (screen === 'chan') {
       if ($('search').value) {
         $('search').value = '';
@@ -1351,8 +1454,8 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   document.addEventListener('keydown', function (e) {
     var k = e.key, code = e.keyCode, inInput = document.activeElement && document.activeElement.tagName === 'INPUT';
     if (screen === 'player' && !$('dlg').className) {
-      if (k === 'ArrowUp' || k === 'PageUp' || code === 166) { e.preventDefault(); playIndex(pIdx - 1, -1); showBar(); return; }
-      if (k === 'ArrowDown' || k === 'PageDown' || code === 167) { e.preventDefault(); playIndex(pIdx + 1, 1); showBar(); return; }
+      if (k === 'ArrowUp' || k === 'PageUp' || code === 166) { e.preventDefault(); playIndex(pIdx - 1, -1); showBar(); if (pMini) focusStrip(pIdx); return; }
+      if (k === 'ArrowDown' || k === 'PageDown' || code === 167) { e.preventDefault(); playIndex(pIdx + 1, 1); showBar(); if (pMini) focusStrip(pIdx); return; }
       if (k === 'f' || k === 'F') { fullscreen(); return; }
       if (k === ' ' || k === 'MediaPlayPause' || code === 179) { if (!document.activeElement || document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); togglePlay(); showBar(); return; } }
       if (k === 'MediaTrackNext' || code === 176) { playIndex(pIdx + 1, 1); showBar(); return; }

@@ -190,12 +190,17 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun play(json: String, index: Int) {
+        fun play(json: String, index: Int) = play2(json, index, "")
+
+        /** Opens the player (mini screen first). title = which list it came from, shown next to the video. */
+        @JavascriptInterface
+        fun play2(json: String, index: Int, title: String) {
             main.post {
                 val file = PlayerActivity.writeList(this@MainActivity, json)
                 @Suppress("DEPRECATION")
                 startActivityForResult(
-                    Intent(this@MainActivity, PlayerActivity::class.java).putExtra("file", file).putExtra("index", index),
+                    Intent(this@MainActivity, PlayerActivity::class.java)
+                        .putExtra("file", file).putExtra("index", index).putExtra("title", title),
                     PLAYER_REQUEST
                 )
             }

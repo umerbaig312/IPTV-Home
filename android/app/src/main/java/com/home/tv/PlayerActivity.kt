@@ -25,6 +25,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.OptIn
@@ -70,6 +71,29 @@ class PlayerActivity : Activity() {
     }
 
     private var channels: List<Channel> = emptyList()
+
+    // Mini screen: video top-left, info on the right, a row of channels below.
+    // OK on a channel plays it here; OK again on the playing one = full screen; Back = mini again.
+    private var mini = true
+    private var listTitle = ""
+    private lateinit var root: FrameLayout
+    private lateinit var videoBox: FrameLayout
+    private lateinit var tapCatcher: View
+    private lateinit var infoPanel: LinearLayout
+    private lateinit var mNum: TextView
+    private lateinit var mName: TextView
+    private lateinit var mSub: TextView
+    private lateinit var mStat: TextView
+    private lateinit var mClock: TextView
+    private lateinit var stripScroll: HorizontalScrollView
+    private lateinit var strip: LinearLayout
+    private var stripFrom = 0
+    private var stripTo = 0
+    private val clockTick = object : Runnable {
+        override fun run() {
+            updateClock(); handler.postDelayed(this, 20000)
+        }
+    }
     private val okUrls = ArrayList<String>()
     private val badUrls = ArrayList<String>()
     private var lastPlayed: String? = null
@@ -138,20 +162,24 @@ class PlayerActivity : Activity() {
         hideSystemBars()
         channels = readList(intent.getStringExtra("file"))
 
-        val root = FrameLayout(this)
+        listTitle = intent.getStringExtra("title") ?: ""
+        root = FrameLayout(this)
         root.setBackgroundColor(Color.BLACK)
+        videoBox = FrameLayout(this)
+        videoBox.setBackgroundColor(Color.BLACK)
+        root.addView(videoBox, FrameLayout.LayoutParams(-1, -1))
 
         playerView = PlayerView(this)
         playerView.useController = false
         playerView.keepScreenOn = true
         playerView.isFocusable = false
-        root.addView(playerView, FrameLayout.LayoutParams(-1, -1))
+        videoBox.addView(playerView, FrameLayout.LayoutParams(-1, -1))
 
         ytHolder = FrameLayout(this)
         ytHolder.visibility = View.GONE
         ytHolder.isFocusable = false
         ytHolder.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        root.addView(ytHolder, FrameLayout.LayoutParams(-1, -1))
+        videoBox.addView(ytHolder, FrameLayout.LayoutParams(-1, -1))
 
         info = TextView(this)
         info.setTextColor(Color.WHITE)
@@ -170,8 +198,36 @@ class PlayerActivity : Activity() {
         errorBox.setPadding(dp(28), dp(22), dp(28), dp(22))
         errorBox.visibility = View.GONE
         val errLp = FrameLayout.LayoutParams(-2, -2, Gravity.CENTER)
-        errLp.bottomMargin = dp(90)
-        root.addView(errorBox, errLp)
+        errLp.setMargins(dp(12), dp(12), dp(12), dp(12))
+        videoBox.addView(errorBox, errLp)
+
+        // tapping the small video (phone / mouse) = full screen
+        tapCatcher = View(this)
+        tapCatcher.isClickable = true
+        tapCatcher.isFocusable = false
+        tapCatcher.setOnClickListener { if (mini) enterFull() }
+        videoBox.addView(tapCatcher, FrameLayout.LayoutParams(-1, -1))
+
+        infoPanel = LinearLayout(this)
+        infoPanel.orientation = LinearLayout.VERTICAL
+        mNum = panelText(18f, "#9AA6C7", false)
+        mName = panelText(32f, "#FFFFFF", true); mName.maxLines = 3
+        mSub = panelText(18f, "#CFD7F0", false)
+        mStat = panelText(20f, "#FFFFFF", false)
+        mClock = panelText(26f, "#FFFFFF", true)
+        val hint = panelText(14f, "#9AA6C7", false)
+        hint.text = "Press OK again on the playing channel for full screen.\nBack = channel list."
+        for (v in listOf(mNum, mName, mSub, mStat, mClock, hint)) infoPanel.addView(v)
+        root.addView(infoPanel, FrameLayout.LayoutParams(-2, -2))
+
+        stripScroll = HorizontalScrollView(this)
+        stripScroll.isHorizontalScrollBarEnabled = false
+        stripScroll.isFocusable = false
+        strip = LinearLayout(this)
+        strip.orientation = LinearLayout.HORIZONTAL
+        strip.setPadding(dp(20), dp(6), dp(20), dp(6))
+        stripScroll.addView(strip, FrameLayout.LayoutParams(-2, -1))
+        root.addView(stripScroll, FrameLayout.LayoutParams(-1, -2))
 
         controls = LinearLayout(this)
         controls.orientation = LinearLayout.HORIZONTAL
@@ -189,6 +245,7 @@ class PlayerActivity : Activity() {
         controls.visibility = View.GONE
 
         setContentView(root)
+        root.post { applyMode(); if (mini) buildStrip(index, true) }
 
         val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
@@ -266,6 +323,24 @@ class PlayerActivity : Activity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        if (mini) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                    move(-1); focusCard(index); return true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_UP -> {
+                    move(1); focusCard(index); return true
+                }
+                // ◀ ▶ move along the row, OK plays / goes full screen (handled by the cards)
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (strip.findFocus() == null) {
+                        focusCard(index); return true
+                    }
+                    return super.dispatchKeyEvent(event)
+                }
+            }
+        }
         val controlsShown = controls.visibility == View.VISIBLE
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
@@ -310,6 +385,169 @@ class PlayerActivity : Activity() {
 
     private fun move(step: Int) = play(index + step, step)
 
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (!mini) {
+            enterMini(); return // full screen -> mini screen
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed() // mini screen -> channel list
+    }
+
+    override fun onResume() {
+        super.onResume()
+        handler.post(clockTick)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(clockTick)
+        super.onPause()
+    }
+
+    // ---------------- mini screen ----------------
+
+    private fun panelText(sp: Float, color: String, bold: Boolean): TextView {
+        val t = TextView(this)
+        t.setTextColor(Color.parseColor(color))
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+        if (bold) t.setTypeface(t.typeface, android.graphics.Typeface.BOLD)
+        t.setPadding(0, dp(4), 0, dp(6))
+        return t
+    }
+
+    private fun applyMode() {
+        val w = if (root.width > 0) root.width else resources.displayMetrics.widthPixels
+        val h = if (root.height > 0) root.height else resources.displayMetrics.heightPixels
+        val m = dp(20)
+        if (mini) {
+            val vw = (w * 0.56f).toInt()
+            val vh = vw * 9 / 16
+            videoBox.layoutParams = FrameLayout.LayoutParams(vw, vh, Gravity.TOP or Gravity.START).also { it.setMargins(m, m, 0, 0) }
+            infoPanel.layoutParams = FrameLayout.LayoutParams(w - vw - m * 3, vh, Gravity.TOP or Gravity.START).also { it.setMargins(vw + m * 2, m, 0, 0) }
+            val top = vh + m * 2
+            stripScroll.layoutParams = FrameLayout.LayoutParams(-1, maxOf(dp(130), h - top - m), Gravity.TOP or Gravity.START).also { it.setMargins(0, top, 0, 0) }
+            root.setBackgroundColor(Color.parseColor("#0B1020"))
+            infoPanel.visibility = View.VISIBLE
+            stripScroll.visibility = View.VISIBLE
+            tapCatcher.visibility = View.VISIBLE
+            controls.visibility = View.GONE
+            info.visibility = View.GONE
+            errorBox.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            updateMini(null)
+        } else {
+            videoBox.layoutParams = FrameLayout.LayoutParams(-1, -1)
+            root.setBackgroundColor(Color.BLACK)
+            infoPanel.visibility = View.GONE
+            stripScroll.visibility = View.GONE
+            tapCatcher.visibility = View.GONE
+            errorBox.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+        }
+    }
+
+    private fun enterFull() {
+        mini = false
+        applyMode()
+        showInfo()
+    }
+
+    private fun enterMini() {
+        mini = true
+        applyMode()
+        buildStrip(index, true)
+    }
+
+    /** Only a window of 25 channels around the current one exists at a time (keeps small TVs fast). */
+    private fun buildStrip(center: Int, focus: Boolean) {
+        val n = channels.size
+        val half = 12
+        stripFrom = maxOf(0, minOf(center - half, n - (half * 2 + 1)))
+        stripTo = minOf(n, stripFrom + half * 2 + 1)
+        strip.removeAllViews()
+        for (i in stripFrom until stripTo) strip.addView(makeCard(i))
+        if (focus) focusCard(center)
+    }
+
+    private fun focusCard(i: Int) {
+        if (!mini) return
+        if (i < stripFrom || i >= stripTo) {
+            buildStrip(i, true); return
+        }
+        val v = strip.getChildAt(i - stripFrom) ?: return
+        v.requestFocus()
+        stripScroll.post { stripScroll.smoothScrollTo(maxOf(0, v.left - (stripScroll.width - v.width) / 2), 0) }
+    }
+
+    private fun makeCard(i: Int): TextView {
+        val ch = channels[i]
+        val c = TextView(this)
+        c.text = "${i + 1}\n${ch.name}"
+        c.setTextColor(Color.WHITE)
+        c.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        c.gravity = Gravity.CENTER
+        c.maxLines = 4
+        c.setPadding(dp(10), dp(8), dp(10), dp(8))
+        c.isFocusable = true
+        c.isClickable = true
+        c.tag = i
+        c.background = cardBg(i == index, false)
+        c.setOnFocusChangeListener { v, has ->
+            v.background = cardBg((v.tag as Int) == index, has)
+            if (has) {
+                val k = v.tag as Int
+                stripScroll.post { stripScroll.smoothScrollTo(maxOf(0, v.left - (stripScroll.width - v.width) / 2), 0) }
+                // near the end of the window: move the window along
+                if ((k - stripFrom < 3 && stripFrom > 0) || (stripTo - k <= 3 && stripTo < channels.size)) {
+                    handler.post { buildStrip(k, true) }
+                }
+            }
+        }
+        c.setOnClickListener { cardClick(i) }
+        val lp = LinearLayout.LayoutParams(dp(190), dp(120))
+        lp.setMargins(0, 0, dp(14), 0)
+        c.layoutParams = lp
+        return c
+    }
+
+    private fun cardBg(playing: Boolean, focused: Boolean): GradientDrawable {
+        val d = GradientDrawable()
+        d.cornerRadius = dp(14).toFloat()
+        d.setColor(Color.parseColor(if (playing) "#2F6BFF" else "#18213F"))
+        if (focused) d.setStroke(dp(4), Color.parseColor("#FFCC00"))
+        return d
+    }
+
+    private fun refreshCards() {
+        for (j in 0 until strip.childCount) {
+            val v = strip.getChildAt(j)
+            v.background = cardBg((v.tag as Int) == index, v.hasFocus())
+        }
+    }
+
+    private fun cardClick(i: Int) {
+        if (i == index && !stopped) enterFull() else play(i)
+    }
+
+    private fun updateMini(state: String?) {
+        val ch = current() ?: return
+        mNum.text = "Channel ${index + 1} of ${channels.size}"
+        mName.text = ch.name
+        mSub.text = listTitle
+        when (state) {
+            "loading" -> mStat.text = "⏳ Loading…"
+            "playing" -> mStat.text = "▶ Playing"
+            "failed" -> mStat.text = "😕 Not working right now"
+            "stopped" -> mStat.text = "⏹ Stopped"
+        }
+        updateClock()
+    }
+
+    private fun updateClock() {
+        val c = java.util.Calendar.getInstance()
+        val h = c.get(java.util.Calendar.HOUR_OF_DAY)
+        val m = c.get(java.util.Calendar.MINUTE)
+        mClock.text = "🕒 " + (if (h % 12 == 0) 12 else h % 12) + ":" + (if (m < 10) "0" else "") + m + (if (h < 12) " AM" else " PM")
+    }
+
     private fun play(i: Int, step: Int = 0) {
         val n = channels.size
         if (n == 0) return
@@ -322,6 +560,10 @@ class PlayerActivity : Activity() {
         }
         index = target
         val ch = channels[index]
+        updateMini("loading")
+        if (mini && stripTo > 0) {
+            if (index < stripFrom || index >= stripTo) buildStrip(index, false) else refreshCards()
+        }
         playToken++
         stopped = false
         errorBox.visibility = View.GONE
@@ -370,6 +612,7 @@ class PlayerActivity : Activity() {
 
     private fun markPlaying() {
         handler.removeCallbacks(timeout)
+        updateMini("playing")
         errorBox.visibility = View.GONE
         current()?.let {
             lastPlayed = toJson(it)
@@ -498,13 +741,16 @@ class PlayerActivity : Activity() {
         ytWeb?.let { if (ytReady) it.evaluateJavascript("stopVideo()", null) }
         stopped = true
         btnPlay.text = "▶"
-        errorBox.text = "⏹ Stopped\n\nPress ▶ to play again"
+        errorBox.text = if (mini) "⏹ Stopped\n\nPress OK to play again" else "⏹ Stopped\n\nPress ▶ to play again"
         errorBox.visibility = View.VISIBLE
+        updateMini("stopped")
+        if (mini) return
         showControls(true)
         btnPlay.requestFocus()
     }
 
     private fun showControls(focus: Boolean) {
+        if (mini) return
         controls.visibility = View.VISIBLE
         if (focus) btnPlay.requestFocus()
         showInfo()
@@ -513,6 +759,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun showInfo() {
+        if (mini) return
         val ch = current() ?: return
         info.text = if (channels.size > 1) "${index + 1}/${channels.size}   ${ch.name}" else ch.name
         info.visibility = View.VISIBLE
@@ -522,6 +769,7 @@ class PlayerActivity : Activity() {
 
     private fun showError() {
         handler.removeCallbacks(timeout)
+        updateMini("failed")
         player?.stop()
         val ch = current()
         if (isYT(ch)) ytWeb?.let { if (ytReady) it.evaluateJavascript("stopVideo()", null) }
@@ -537,8 +785,10 @@ class PlayerActivity : Activity() {
             "😕 This channel is not working right now.\n\nPress ⏭ or ▼ for the next channel"
         errorBox.visibility = View.VISIBLE
         btnPlay.text = "▶"
-        info.visibility = View.VISIBLE
-        handler.removeCallbacks(hideInfo)
+        if (!mini) {
+            info.visibility = View.VISIBLE
+            handler.removeCallbacks(hideInfo)
+        }
     }
 
     private fun showFinished() {
