@@ -51,6 +51,9 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
 .tile.bad .dot{background:#e74c3c;animation:none}
 .tile.bad .nm:after{content:" · not working";color:#ff8a80}
 @keyframes blink{50%{opacity:.25}}
+.pager{display:flex;align-items:center;margin:14px 0}
+.pager .btn{font-size:20px}
+.pager span{color:#9aa6c7;font-size:18px;margin-left:6px}
 .checkline{display:flex;flex-wrap:wrap;align-items:center;font-size:18px;color:#cfd7f0;margin:-4px 0 16px}
 .checkline span{margin-right:18px;white-space:nowrap}
 .checkline .btn{font-size:17px;padding:8px 14px;margin:4px 10px 4px 0}
@@ -698,6 +701,9 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
   var curList = null, curChannels = [], shown = [], shownN = 0, curGroup = null, groups = null;
   var GROUP_ICONS = { 'Dramas': '🎭', 'Talk': '🎙️', 'Bollywood & Filmi': '🎬', 'Ghazal & Classical': '🎻', 'Oldies': '📻', 'Pop & Hits': '🎵', 'Rock': '🎸', 'Jazz & Blues': '🎷', 'Folk & Regional': '🌾', 'More stations': '📻', News: '📰', Sports: '⚽', Movies: '🎬', Music: '🎵', Kids: '🧸', Religious: '🕌', Entertainment: '🎭', Documentary: '🦁', Cooking: '🍳', Animation: '🐭', Business: '💼', Comedy: '😂', Culture: '🎨', Education: '📚', Family: '👪', General: '📺', Lifestyle: '🌿', Travel: '✈️', Weather: '🌦️', Science: '🔬', Series: '🎞️', Classic: '🎩', Auto: '🚗', Outdoor: '🏕️', Legislative: '🏛️', Shop: '🛍️', Relax: '🌙', Interactive: '🎮', Other: '📺' };
   var PAGE = 120;
+  // On the TV, long lists are shown in pages so the TV never holds more than PAGE_TV tiles
+  // (adding thousands of tiles made small TVs slow and freeze).
+  var PAGED = PLATFORM === 'android', PAGE_TV = 48, page = 0;
   function openList(L) {
     curList = L; curChannels = []; curGroup = null; groups = null; radioMode = !!L.radio;
     $('search').placeholder = L.radio ? '🔍 Search station…' : L.vod ? '🔍 Search drama, recipe…' : '🔍 Search channel…';
@@ -866,11 +872,51 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     $('chanTitle').innerHTML = iconHtml(curList) + ' ' + esc(curList.name) + sub + ' <small>' + nCh(arr.length) + '</small>';
     renderCheckLine();
     if (!arr.length) { $('chanBody').innerHTML = '<div class="status">No channels found.</div>'; return; }
+    if (PAGED) { page = 0; renderPage(); return; }
     $('chanBody').innerHTML = '<div class="grid" id="chanGrid"></div>';
     more();
     fillScreen();
   }
+  function pageCount() { return Math.max(1, Math.ceil(shown.length / PAGE_TV)); }
+  function renderPage() {
+    var from = page * PAGE_TV, to = Math.min(shown.length, from + PAGE_TV), pc = pageCount();
+    var h = '';
+    if (page > 0) h += '<div class="pager"><button class="btn focusable" id="pgPrev">▲ Previous ' + PAGE_TV + '</button><span>Page ' + (page + 1) + ' of ' + pc + '</span></div>';
+    h += '<div class="grid" id="chanGrid"></div>';
+    if (to < shown.length) h += '<div class="pager"><button class="btn focusable" id="pgNext">▼ Next ' + Math.min(PAGE_TV, shown.length - to) + '</button><span>' + (from + 1) + '–' + to + ' of ' + shown.length + (page === 0 ? '' : ' · page ' + (page + 1) + ' of ' + pc) + '</span></div>';
+    $('chanBody').innerHTML = h;
+    tileMap = {};
+    fillTiles($('chanGrid'), shown, from, to, shown);
+    shownN = shown.length; // nothing more to add while scrolling
+    if ($('pgPrev')) $('pgPrev').onclick = function () { goPage(-1, -1); };
+    if ($('pgNext')) $('pgNext').onclick = function () { goPage(1, 0); };
+  }
+  // step: +1 / -1 page. col: keep this column (-1 = last row, same column if possible)
+  function goPage(step, col, lastRow) {
+    var np = page + step;
+    if (np < 0 || np >= pageCount()) return false;
+    page = np; renderPage();
+    var tiles = $('chanGrid').querySelectorAll('.tile');
+    if (!tiles.length) return true;
+    var cols = 1, top0 = tiles[0].offsetTop;
+    while (cols < tiles.length && tiles[cols].offsetTop === top0) cols++;
+    var idx = col < 0 ? 0 : Math.min(col, tiles.length - 1);
+    if (lastRow) idx = Math.min(tiles.length - 1, Math.floor((tiles.length - 1) / cols) * cols + Math.max(0, col));
+    tiles[idx].focus();
+    var r = tiles[idx].getBoundingClientRect();
+    window.scrollBy(0, r.top - (step > 0 ? 160 : window.innerHeight - r.height - 140));
+    return true;
+  }
+  function tileColumn(el) {
+    var tiles = $('chanGrid') ? $('chanGrid').querySelectorAll('.tile') : [];
+    var i = Array.prototype.indexOf.call(tiles, el);
+    if (i < 0 || !tiles.length) return -1;
+    var cols = 1, top0 = tiles[0].offsetTop;
+    while (cols < tiles.length && tiles[cols].offsetTop === top0) cols++;
+    return { i: i, col: i % cols, row: Math.floor(i / cols), rows: Math.ceil(tiles.length / cols) };
+  }
   function more() {
+    if (PAGED) return;
     var g = $('chanGrid');
     if (!g || shownN >= shown.length) return;
     var end = Math.min(shown.length, shownN + PAGE);
@@ -1265,6 +1311,14 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     }, 30);
   }
   function moveFocus(dir) {
+    var cur0 = document.activeElement;
+    if (PAGED && screen === 'chan' && cur0 && cur0.classList && cur0.classList.contains('tile') && (dir === 'down' || dir === 'up')) {
+      var tc = tileColumn(cur0);
+      if (tc !== -1) {
+        if (dir === 'down' && tc.row === tc.rows - 1 && goPage(1, tc.col)) return;
+        if (dir === 'up' && tc.row === 0 && page > 0 && goPage(-1, tc.col, true)) return;
+      }
+    }
     var f = focusables(), cur = document.activeElement;
     if (!cur || f.indexOf(cur) < 0) { if (f[0]) f[0].focus(); return; }
     var a = cur.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2, best = null, bd = 1e9;
@@ -1279,7 +1333,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
       var d = main + side * 2;
       if (d < bd) { bd = d; best = el; }
     }
-    if (!best && dir === 'down' && screen === 'chan') { more(); return moveFocus(dir); }
+    if (!best && dir === 'down' && screen === 'chan' && !PAGED && shownN < shown.length) { more(); return moveFocus(dir); }
     if (best) {
       best.focus();
       if (best.scrollIntoView) best.scrollIntoView({ block: 'nearest' });
