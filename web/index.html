@@ -756,6 +756,22 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
           if (!ch.length) throw new Error('empty');
           if (txt.length < 600000) save(cacheKey, txt); // keep a copy for when internet is slow
           return ch;
+        }).then(function (ch) {
+          // Pakistani tab: add free sports channels from around the world to "Sports" (after the Pakistani ones)
+          if (L.id !== 'pk') return ch;
+          return fetchText(B + 'categories/sports.m3u').then(function (t) {
+            var have = {}; ch.forEach(function (c) { have[c.url] = 1; });
+            var world = parseM3U(t).filter(function (c) { return !have[c.url] && c.cc !== 'pk'; });
+            world.forEach(function (c) { c.group = 'Sports'; if (c.cc) c.sub = countryName(c.cc.toUpperCase(), c.cc.toUpperCase()); });
+            // cricket countries first, then English-speaking, then everyone else
+            var FIRST = ['uk', 'gb', 'au', 'ae', 'nz', 'za', 'bd', 'lk', 'af', 'qa', 'sa', 'us', 'ca', 'ie'];
+            world.sort(function (a, b) {
+              var ia = FIRST.indexOf(a.cc), ib = FIRST.indexOf(b.cc);
+              ia = ia < 0 ? 99 : ia; ib = ib < 0 ? 99 : ib;
+              return ia - ib || a.name.localeCompare(b.name);
+            });
+            return ch.concat(world);
+          }, function () { return ch; });
         });
     loading.catch(function () {
       var c = load(cacheKey, null);
