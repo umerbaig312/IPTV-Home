@@ -290,13 +290,16 @@ func rbSearch(params url.Values) []rbStation {
 }
 
 // Hindi/Urdu/Punjabi songs only: leave out other languages, devotional and news stations
-var notOurSongsRe = regexp.MustCompile(`(?i)tamil|telugu|kannada|malayalam|marathi|bengali|bangla|gujarati|garba|odia|oriya|assam|bhakti|devotional|bhajan|news|talk|sport|vijayawada|hyderabad|kolkata|sarvaani|\bbhal\b|\bblast\b|\bcool\b|shyamlatal`)
+var notOurSongsRe = regexp.MustCompile(`(?i)tamil|telugu|kannada|malayalam|marathi|bengali|bangla|gujarati|garba|odia|oriya|assam|bhakti|devotional|bhajan|news|talk|sport|vijayawada|hyderabad|kolkata|sarvaani|\bbhal\b|\bblast\b|\bcool\b|shyamlatal|reading|quran|recitation|disco`)
+
+// where Hindi/Urdu song stations come from (for searches by name over the whole world)
+var songCountries = map[string]bool{"IN": true, "PK": true, "GB": true, "US": true, "CA": true, "AE": true, "FJ": true, "AU": true}
 
 // Station names that mean old / classic music
 var songNameWords = []string{"old", "purane", "purani", "retro", "evergreen", "classic", "golden", "ghazal", "qawwali", "sufi", "vintage", "oldies", "nostalgia", "rafi", "lata", "kishore", "mukesh", "noor jehan", "mehdi"}
 
 func buildSongs() []songStation {
-	seen := map[string]bool{}
+	seen, seenName := map[string]bool{}, map[string]bool{}
 	var cands []songStation
 	add := func(list []rbStation, why string, word string) {
 		var wordRe *regexp.Regexp
@@ -305,8 +308,13 @@ func buildSongs() []songStation {
 		}
 		n := 0
 		for _, s := range list {
-			if wordRe != nil && !wordRe.MatchString(s.Name) {
+			if wordRe != nil && (!wordRe.MatchString(s.Name) || !songCountries[strings.ToUpper(s.CountryCode)]) {
 				continue
+			}
+			if nk := norm(s.Name); seenName[nk] {
+				continue
+			} else {
+				seenName[nk] = true
 			}
 			if notOurSongsRe.MatchString(s.Name) {
 				continue
