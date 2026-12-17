@@ -289,15 +289,28 @@ func rbSearch(params url.Values) []rbStation {
 	return nil
 }
 
+// Hindi/Urdu/Punjabi songs only: leave out other languages, devotional and news stations
+var notOurSongsRe = regexp.MustCompile(`(?i)tamil|telugu|kannada|malayalam|marathi|bengali|bangla|gujarati|garba|odia|oriya|assam|bhakti|devotional|bhajan|news|talk|sport|vijayawada|hyderabad|kolkata|sarvaani|\bbhal\b|\bblast\b|\bcool\b|shyamlatal`)
+
 // Station names that mean old / classic music
 var songNameWords = []string{"old", "purane", "purani", "retro", "evergreen", "classic", "golden", "ghazal", "qawwali", "sufi", "vintage", "oldies", "nostalgia", "rafi", "lata", "kishore", "mukesh", "noor jehan", "mehdi"}
 
 func buildSongs() []songStation {
 	seen := map[string]bool{}
 	var cands []songStation
-	add := func(list []rbStation, why string) {
+	add := func(list []rbStation, why string, word string) {
+		var wordRe *regexp.Regexp
+		if word != "" { // the word must stand on its own in the name ("rafi" not "Grafica")
+			wordRe = regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(word) + `\b`)
+		}
 		n := 0
 		for _, s := range list {
+			if wordRe != nil && !wordRe.MatchString(s.Name) {
+				continue
+			}
+			if notOurSongsRe.MatchString(s.Name) {
+				continue
+			}
 			if s.URLResolved == "" || seen[s.URLResolved] || !(strings.HasPrefix(s.URLResolved, "http://") || strings.HasPrefix(s.URLResolved, "https://")) {
 				continue
 			}
@@ -308,19 +321,19 @@ func buildSongs() []songStation {
 		fmt.Printf("songs: %s: %d found, %d new\n", why, len(list), n)
 	}
 	for _, tag := range songTags { // tag contains the word (not exact)
-		add(rbSearch(url.Values{"tag": {tag}}), "tag "+tag)
+		add(rbSearch(url.Values{"tag": {tag}}), "tag "+tag, "")
 	}
 	for _, cc := range []string{"PK", "IN"} {
 		for _, w := range songNameWords {
-			add(rbSearch(url.Values{"name": {w}, "countrycode": {cc}}), cc+" name "+w)
+			add(rbSearch(url.Values{"name": {w}, "countrycode": {cc}}), cc+" name "+w, "")
 		}
 	}
 	for _, w := range []string{"ghazal", "qawwali", "nusrat", "sufi", "purane", "purani", "rafi", "lata", "kishore", "bollywood old", "old hindi", "hindi retro", "bollywood retro", "bollywood gold", "bollywood classic"} {
-		add(rbSearch(url.Values{"name": {w}, "limit": {"40"}}), "name "+w)
+		add(rbSearch(url.Values{"name": {w}, "limit": {"40"}}), "name "+w, w)
 	}
 	for _, lang := range []string{"hindi", "urdu", "punjabi"} {
-		add(rbSearch(url.Values{"tag": {"oldies"}, "language": {lang}}), "oldies in "+lang)
-		add(rbSearch(url.Values{"tag": {"retro"}, "language": {lang}}), "retro in "+lang)
+		add(rbSearch(url.Values{"tag": {"oldies"}, "language": {lang}}), "oldies in "+lang, "")
+		add(rbSearch(url.Values{"tag": {"retro"}, "language": {lang}}), "retro in "+lang, "")
 	}
 	fmt.Println("songs: candidate stations:", len(cands))
 	// keep only stations that really play right now
