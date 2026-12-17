@@ -163,6 +163,7 @@ class PlayerActivity : Activity() {
         channels = readList(intent.getStringExtra("file"))
 
         listTitle = intent.getStringExtra("title") ?: ""
+        autoNext = intent.getBooleanExtra("autonext", false)
         root = FrameLayout(this)
         root.setBackgroundColor(Color.BLACK)
         videoBox = FrameLayout(this)
@@ -383,6 +384,7 @@ class PlayerActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
 
+    private var autoNext = false
     private fun move(step: Int) = play(index + step, step)
 
     @Deprecated("Deprecated in Java")
@@ -710,7 +712,8 @@ class PlayerActivity : Activity() {
                 when (s) {
                     1 -> { markPlaying(); btnPlay.text = "⏸" } // playing
                     2 -> btnPlay.text = "▶" // paused
-                    0 -> if (stopped) Unit else if (isVideo(current())) showFinished() else showError() // ended
+                    0 -> if (stopped) Unit else if (isVideo(current()) && autoNext && index + 1 < channels.size) move(1)
+                         else if (isVideo(current())) showFinished() else showError() // ended
                 }
             }
         }

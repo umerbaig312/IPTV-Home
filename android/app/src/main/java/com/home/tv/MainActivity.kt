@@ -194,15 +194,45 @@ class MainActivity : Activity() {
 
         /** Opens the player (mini screen first). title = which list it came from, shown next to the video. */
         @JavascriptInterface
-        fun play2(json: String, index: Int, title: String) {
+        fun play2(json: String, index: Int, title: String) = play3(json, index, title, false)
+
+        // autoNext: when a video (drama episode) ends, the next one starts by itself
+        @JavascriptInterface
+        fun play3(json: String, index: Int, title: String, autoNext: Boolean) {
             main.post {
                 val file = PlayerActivity.writeList(this@MainActivity, json)
                 @Suppress("DEPRECATION")
                 startActivityForResult(
                     Intent(this@MainActivity, PlayerActivity::class.java)
-                        .putExtra("file", file).putExtra("index", index).putExtra("title", title),
+                        .putExtra("file", file).putExtra("index", index).putExtra("title", title)
+                        .putExtra("autonext", autoNext),
                     PLAYER_REQUEST
                 )
+            }
+        }
+
+        // Opens another app on the TV/phone (YouTube, Tamasha, Tapmad). packages: "a,b" (first installed wins).
+        // Not installed -> its page in the Play Store.
+        @JavascriptInterface
+        fun openApp(packages: String, store: String) {
+            main.post {
+                for (p in packages.split(",")) {
+                    val pkg = p.trim()
+                    if (pkg.isEmpty()) continue
+                    val i = packageManager.getLeanbackLaunchIntentForPackage(pkg) ?: packageManager.getLaunchIntentForPackage(pkg)
+                    if (i != null) {
+                        try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return@post } catch (_: Exception) {}
+                    }
+                }
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=$store")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=$store")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: Exception) {
+                        updateEvent("toast", "This app is not installed on this TV")
+                    }
+                }
             }
         }
     }

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"regexp"
 	"sort"
@@ -76,9 +77,19 @@ func classicEpisodes(ctx context.Context, name, also string) []classicItem {
 		names = append(names, norm(also))
 	}
 	byEp := map[int]classicItem{}
-	for _, q := range []string{name + " PTV drama episode", name + " PTV classic drama"} {
-		page := ytGet(ctx, "https://www.youtube.com/results?search_query="+url.QueryEscape(q))
-		locs := videoRendRe.FindAllStringSubmatchIndex(page, -1)
+	for _, q := range []string{name + " PTV drama episode", name + " PTV classic drama", name + " PTV Home episode 1"} {
+		var page string
+		var locs [][]int
+		for try := 0; try < 3; try++ { // YouTube sometimes answers with an empty page when asked too fast
+			page = ytGet(ctx, "https://www.youtube.com/results?search_query="+url.QueryEscape(q))
+			locs = videoRendRe.FindAllStringSubmatchIndex(page, -1)
+			if len(locs) > 0 || ctx.Err() != nil {
+				break
+			}
+			time.Sleep(time.Duration(3+try*4) * time.Second)
+		}
+		var nOwner, nName, nLen, nEp int
+		owners := map[string]bool{}
 		for i, loc := range locs {
 			id := page[loc[2]:loc[3]]
 			end := len(page)
@@ -93,8 +104,13 @@ func classicEpisodes(ctx context.Context, name, also string) []classicItem {
 			}
 			owner, title := unquoteJSON(om[1]), unquoteJSON(tm[1])
 			if !isOfficialPTV(owner, block) {
+				if strings.HasPrefix(norm(owner), "ptv") {
+					owners[owner+" (no tick)"] = true
+				}
+				nOwner++
 				continue
 			}
+			owners[owner] = true
 			nt := norm(title)
 			ok := false
 			for _, n := range names {
@@ -103,6 +119,7 @@ func classicEpisodes(ctx context.Context, name, also string) []classicItem {
 				}
 			}
 			if !ok || notEpisodeRe.MatchString(title) {
+				nName++
 				continue
 			}
 			secs := 0
@@ -112,6 +129,7 @@ func classicEpisodes(ctx context.Context, name, also string) []classicItem {
 				}
 			}
 			if secs < 12*60 {
+				nLen++
 				continue
 			}
 			ep := 0
@@ -119,12 +137,18 @@ func classicEpisodes(ctx context.Context, name, also string) []classicItem {
 				ep, _ = strconv.Atoi(em[1])
 			}
 			if ep == 0 {
+				nEp++
 				continue
 			}
 			if _, dup := byEp[ep]; !dup {
 				byEp[ep] = classicItem{Drama: name, Ep: ep, ID: id, Title: title, Ch: owner}
 			}
 		}
+		var on []string
+		for o := range owners {
+			on = append(on, o)
+		}
+		fmt.Printf("classic:   %q page=%dKB videos=%d notPTV=%d otherTitle=%d short=%d noEpNumber=%d ptvOwners=%v\n", q, len(page)/1024, len(locs), nOwner, nName, nLen, nEp, on)
 	}
 	var out []classicItem
 	for _, it := range byEp {
@@ -146,7 +170,7 @@ func buildClassics() []classicItem {
 	var mu sync.Mutex
 	var all []classicItem
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, 4)
+	sem := make(chan struct{}, 2)
 	for _, d := range classicDramas {
 		wg.Add(1)
 		sem <- struct{}{}
@@ -180,40 +204,76 @@ var songTags = []string{
 	"old hindi songs", "bollywood oldies", "retro bollywood", "old bollywood", "evergreen hindi", "purane gaane",
 	"ghazal", "ghazals", "qawwali", "sufi", "old urdu songs", "pakistani old songs", "urdu songs",
 	"lata mangeshkar", "mohammed rafi", "kishore kumar", "noor jehan", "mehdi hassan", "nusrat fateh ali khan",
-	"old punjabi", "punjabi folk", "old songs",
+	"old punjabi", "punjabi folk", "old songs", "oldies hindi", "hindi oldies", "golden era", "vividh bharati", "classic bollywood",
 }
+
+type rbStation struct {
+	Name        string `json:"name"`
+	URLResolved string `json:"url_resolved"`
+	Favicon     string `json:"favicon"`
+	CountryCode string `json:"countrycode"`
+	HLS         int    `json:"hls"`
+}
+
+var rbHosts = []string{"de1.api.radio-browser.info", "de2.api.radio-browser.info", "fi1.api.radio-browser.info", "nl1.api.radio-browser.info", "at1.api.radio-browser.info", "all.api.radio-browser.info"}
+
+// rbSearch asks radio-browser.info (tries each mirror until one answers).
+func rbSearch(params url.Values) []rbStation {
+	params.Set("hidebroken", "true")
+	params.Set("order", "votes")
+	params.Set("reverse", "true")
+	if params.Get("limit") == "" {
+		params.Set("limit", "60")
+	}
+	for _, h := range rbHosts {
+		req, err := http.NewRequest("GET", "https://"+h+"/json/stations/search?"+params.Encode(), nil)
+		if err != nil {
+			continue
+		}
+		req.Header.Set("User-Agent", "HomeTV/1.0 (personal family app)")
+		resp, err := client.Do(req)
+		if err != nil {
+			continue
+		}
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		resp.Body.Close()
+		var list []rbStation
+		if resp.StatusCode == 200 && json.Unmarshal(b, &list) == nil {
+			return list
+		}
+	}
+	return nil
+}
+
+// Station names that mean old / classic music
+var songNameWords = []string{"old", "purane", "purani", "retro", "evergreen", "classic", "golden", "ghazal", "qawwali", "sufi", "vintage", "oldies", "nostalgia", "rafi", "lata", "kishore", "mukesh", "noor jehan", "mehdi"}
 
 func buildSongs() []songStation {
 	seen := map[string]bool{}
 	var cands []songStation
-	hosts := []string{"de1.api.radio-browser.info", "nl1.api.radio-browser.info", "at1.api.radio-browser.info"}
-	for _, tag := range songTags {
-		var list []struct {
-			Name        string `json:"name"`
-			URLResolved string `json:"url_resolved"`
-			Favicon     string `json:"favicon"`
-			CountryCode string `json:"countrycode"`
-			HLS         int    `json:"hls"`
-			Votes       int    `json:"votes"`
-		}
-		for _, h := range hosts {
-			resp, err := client.Get("https://" + h + "/json/stations/bytag/" + url.PathEscape(tag) + "?hidebroken=true&order=votes&reverse=true&limit=40")
-			if err != nil {
-				continue
-			}
-			b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-			resp.Body.Close()
-			if json.Unmarshal(b, &list) == nil {
-				break
-			}
-		}
+	add := func(list []rbStation, why string) {
+		n := 0
 		for _, s := range list {
 			if s.URLResolved == "" || seen[s.URLResolved] || !(strings.HasPrefix(s.URLResolved, "http://") || strings.HasPrefix(s.URLResolved, "https://")) {
 				continue
 			}
 			seen[s.URLResolved] = true
+			n++
 			cands = append(cands, songStation{Name: strings.TrimSpace(s.Name), URL: s.URLResolved, Logo: s.Favicon, CC: strings.ToUpper(s.CountryCode), HLS: s.HLS})
 		}
+		fmt.Printf("songs: %s: %d found, %d new\n", why, len(list), n)
+	}
+	for _, tag := range songTags { // tag contains the word (not exact)
+		add(rbSearch(url.Values{"tag": {tag}}), "tag "+tag)
+	}
+	for _, cc := range []string{"PK", "IN"} {
+		for _, w := range songNameWords {
+			add(rbSearch(url.Values{"name": {w}, "countrycode": {cc}}), cc+" name "+w)
+		}
+	}
+	for _, lang := range []string{"hindi", "urdu", "punjabi"} {
+		add(rbSearch(url.Values{"tag": {"oldies"}, "language": {lang}}), "oldies in "+lang)
+		add(rbSearch(url.Values{"tag": {"retro"}, "language": {lang}}), "retro in "+lang)
 	}
 	fmt.Println("songs: candidate stations:", len(cands))
 	// keep only stations that really play right now
@@ -246,8 +306,8 @@ func buildSongs() []songStation {
 		return 2
 	}
 	sort.SliceStable(ok, func(i, j int) bool { return rank(ok[i].CC) < rank(ok[j].CC) })
-	if len(ok) > 80 {
-		ok = ok[:80]
+	if len(ok) > 120 {
+		ok = ok[:120]
 	}
 	fmt.Println("songs: working stations:", len(ok))
 	return ok
