@@ -874,7 +874,7 @@ body{background:radial-gradient(1100px 520px at 50% -18%,#171a22 0%,rgba(23,26,3
       $('hubTitle').textContent = '🏏 Cricket';
       $('hubHint').textContent = liveMatches.length ? 'Big matches live right now:' : 'No big match is streaming on the official channels right now. Full live matches are on Tamasha and Tapmad.';
       liveMatches.forEach(function (m, i) { items.push({ icon: '🔴', name: m.teams, sub: 'LIVE on ' + m.ch, cls: 'g5', go: function () { play(liveMatches.map(matchChannel), i, '🏏 Live cricket'); } }); });
-      items.push({ icon: '🇵🇰', name: 'Sports channels', sub: 'PTV Sports, A Sports, PCB + world sports', cls: 'g4', go: function () { returnHub = 'cricket'; openSportsChannels(); } });
+      items.push({ icon: '🇵🇰', name: 'Sports channels', sub: 'PTV Sports, A Sports, Geo Super, Ten Sports', cls: 'g4', go: function () { returnHub = 'cricket'; openSportsChannels(); } });
       items.push({ icon: '🎬', name: 'Highlights', sub: 'Pakistan Cricket, PTV Sports…', cls: 'g6', go: function () { returnHub = 'cricket'; openVod(VOD_LISTS[2]); } });
       items.push({ icon: '📱', name: 'Tamasha', sub: 'Live matches (Jazz)', cls: 'g7', go: function () { openApp('tamasha'); } });
       items.push({ icon: '📱', name: 'Tapmad', sub: 'Live matches', cls: 'g1', go: function () { openApp('tapmad'); } });
@@ -954,22 +954,6 @@ body{background:radial-gradient(1100px 520px at 50% -18%,#171a22 0%,rgba(23,26,3
           if (!ch.length) throw new Error('empty');
           if (txt.length < 600000) save(cacheKey, txt); // keep a copy for when internet is slow
           return ch;
-        }).then(function (ch) {
-          // Pakistani tab: add free sports channels from around the world to "Sports" (after the Pakistani ones)
-          if (L.id !== 'pk') return ch;
-          return fetchText(B + 'categories/sports.m3u').then(function (t) {
-            var have = {}; ch.forEach(function (c) { have[c.url] = 1; });
-            var world = parseM3U(t).filter(function (c) { return !have[c.url] && c.cc !== 'pk'; });
-            world.forEach(function (c) { c.group = 'Sports'; if (c.cc) c.sub = countryName(c.cc.toUpperCase(), c.cc.toUpperCase()); });
-            // cricket countries first, then English-speaking, then everyone else
-            var FIRST = ['uk', 'gb', 'au', 'ae', 'nz', 'za', 'bd', 'lk', 'af', 'qa', 'sa', 'us', 'ca', 'ie'];
-            world.sort(function (a, b) {
-              var ia = FIRST.indexOf(a.cc), ib = FIRST.indexOf(b.cc);
-              ia = ia < 0 ? 99 : ia; ib = ib < 0 ? 99 : ib;
-              return ia - ib || a.name.localeCompare(b.name);
-            });
-            return ch.concat(world);
-          }, function () { return ch; });
         });
     loading.catch(function () {
       var c = load(cacheKey, null);
