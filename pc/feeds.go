@@ -345,7 +345,9 @@ func buildFeeds(outPath string) {
 		fmt.Println(err)
 		return
 	}
-	json.NewEncoder(f).Encode(map[string]any{"t": time.Now().Unix(), "items": items})
+	classics := buildClassics()
+	songs := buildSongs()
+	json.NewEncoder(f).Encode(map[string]any{"t": time.Now().Unix(), "items": items, "classics": classics, "songs": songs})
 	f.Close()
-	fmt.Println("feeds:", len(items), "videos")
+	fmt.Println("feeds:", len(items), "videos,", len(classics), "classic episodes,", len(songs), "song stations")
 }

@@ -59,6 +59,10 @@ func main() {
 		runCheckAll(os.Args[2], os.Args[3])
 		return
 	}
+	if len(os.Args) > 2 && os.Args[1] == "--live" { // used by GitHub, see live.go
+		runLive(os.Args[2])
+		return
+	}
 	if len(os.Args) > 2 && os.Args[1] == "--feeds" { // used by GitHub, see feeds.go
 		buildFeeds(os.Args[2])
 		return
