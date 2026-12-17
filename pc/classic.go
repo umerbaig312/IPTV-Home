@@ -50,6 +50,47 @@ var classicDramas = []struct{ Name, Also string }{
 	{"Kath Putli", ""},
 	{"Neelay Haath", ""},
 	{"Sheeda Talli", ""},
+	// more PTV classics: kept only if PTV's own verified channel has the episodes
+	{"Ana", ""},
+	{"Aahat", ""},
+	{"Kashkol", ""},
+	{"Dhundle Raste", "Dhundlay Rastay"},
+	{"Nijaat", ""},
+	{"Kohar", ""},
+	{"Aroosa", ""},
+	{"Dewarein", "Deewarain"},
+	{"Khwaja and Son", "Khawaja and Son"},
+	{"Sach Gup", ""},
+	{"Panah", ""},
+	{"Zair Zabar Pesh", ""},
+	{"Shehzori", ""},
+	{"Rozi", ""},
+	{"Kiran Kahani", ""},
+	{"Mirza and Sons", ""},
+	{"Hazaron Raaste", "Hazaron Rastay"},
+	{"Aanch", ""},
+	{"Nadan Nadia", ""},
+	{"Taleem-e-Balighan", "Taleem e Balighan"},
+	{"Raat", ""},
+	{"Gesu", ""},
+	{"Aisa Bhi Hota Hai", ""},
+	{"Babar", ""},
+	{"Shikast", ""},
+	{"Laag", ""},
+	{"Ghar Ek Nagar", ""},
+	{"Thori Si Khushiyan", ""},
+	{"Sitara Aur Mehrunnisa", ""},
+	{"Pyas", ""},
+	{"Dil Diya Dehleez", ""},
+	{"Mehndi", ""},
+	{"Bandhan", ""},
+	{"Zard Dopehar", ""},
+	{"Choti Choti Batain", ""},
+	{"Dasht e Tanhai", ""},
+	{"Badaltay Mausam", ""},
+	{"Dil Dil Pakistan", ""},
+	{"Jo Chalay To Jaan Se Guzar Gaye", ""},
+	{"Sheeshay Ka Mahal", ""},
 }
 
 var (
@@ -177,9 +218,12 @@ func buildClassics() []classicItem {
 		go func(name, also string) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
 			defer cancel()
 			eps := classicEpisodes(ctx, name, also)
+			if len(eps) < 3 { // one or two stray episodes are not a drama you can watch
+				eps = nil
+			}
 			fmt.Printf("classic: %s: %d episodes\n", name, len(eps))
 			mu.Lock()
 			all = append(all, eps...)
@@ -270,6 +314,9 @@ func buildSongs() []songStation {
 		for _, w := range songNameWords {
 			add(rbSearch(url.Values{"name": {w}, "countrycode": {cc}}), cc+" name "+w)
 		}
+	}
+	for _, w := range []string{"ghazal", "qawwali", "nusrat", "sufi", "purane", "purani", "rafi", "lata", "kishore", "bollywood old", "old hindi", "hindi retro", "bollywood retro", "bollywood gold", "bollywood classic"} {
+		add(rbSearch(url.Values{"name": {w}, "limit": {"40"}}), "name "+w)
 	}
 	for _, lang := range []string{"hindi", "urdu", "punjabi"} {
 		add(rbSearch(url.Values{"tag": {"oldies"}, "language": {lang}}), "oldies in "+lang)

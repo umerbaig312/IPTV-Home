@@ -145,14 +145,14 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
 .hright .clock small{font-size:17px;font-weight:700}
 .tiles{display:grid;grid-template-columns:repeat(3,1fr);grid-gap:22px}
 .tiles.four{grid-template-columns:repeat(4,1fr)}
-.ttile{position:relative;border-radius:32px;padding:26px 26px 22px;min-height:190px;text-align:left;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.35);transition:transform .15s}
+.ttile{position:relative;border-radius:32px;padding:112px 26px 22px;min-height:190px;text-align:left;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.35);transition:transform .15s}
 .ttile:after{content:"";position:absolute;right:-40px;top:-40px;width:160px;height:160px;border-radius:50%;background:rgba(255,255,255,.10)}
 .ttile .bub{position:absolute;top:22px;left:24px;width:76px;height:76px;border-radius:50%;background:rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center;font-size:44px}
 .ttile .bub img{width:100%;height:100%;object-fit:cover;border-radius:50%}
 .ttile .tn{font-size:32px;font-weight:900;line-height:1.1}
 .ttile .ts{font-size:17px;font-weight:700;opacity:.85;margin-top:6px}
 .ttile.focusable:focus{outline:none;transform:scale(1.05);box-shadow:0 0 0 5px #fff,0 0 34px rgba(255,255,255,.35)}
-.ttile.thumb{padding-top:0;justify-content:flex-end;min-height:220px}
+.ttile.thumb{padding-top:110px;justify-content:flex-end;min-height:220px}
 .ttile.thumb .pic{position:absolute;left:0;top:0;right:0;bottom:0;background-size:cover;background-position:center;opacity:.55}
 .ttile.thumb .tn,.ttile.thumb .ts{position:relative;text-shadow:0 2px 10px rgba(0,0,0,.7)}
 .g1{background:linear-gradient(135deg,#ff8a7a,#ff4f8b)}.g2{background:linear-gradient(135deg,#b794ff,#6d4aff)}.g3{background:linear-gradient(135deg,#ffd166,#f59e0b)}
@@ -679,7 +679,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
       box.innerHTML = '';
       if (curList && curList.vod && feeds.t) {
         var hrs = Math.max(0, Math.round((Date.now() / 1000 - feeds.t) / 3600));
-        box.innerHTML = '<span>🕒 updated ' + (hrs < 1 ? 'less than an hour' : hrs + (hrs === 1 ? ' hour' : ' hours')) + ' ago · newest first</span>';
+        box.innerHTML = '<span>🕒 updated ' + (hrs < 1 ? 'less than an hour' : hrs + (hrs === 1 ? ' hour' : ' hours')) + ' ago' + (curList && curList.autonext ? ' · episodes in order' : ' · newest first') + '</span>';
       }
       return;
     }
@@ -870,6 +870,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     }, 250);
   }
   // ---- Purane Gaane: old songs, nonstop ----
+  window.__homeState = function () { return { screen: screen, opts: pOpts, title: pTitle, n: pList ? pList.length : 0, name: pList && pList[pIdx] ? pList[pIdx].name : '', idx: pIdx, hub: curHub }; };
   function playSongs() {
     var st = feeds.songs || [];
     if (!st.length) { toast('Songs are still loading, try again in a moment'); loadFeeds(); return; }
@@ -1033,10 +1034,11 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     $('chanTitle').innerHTML = iconHtml(curList) + ' ' + esc(curList.name) + ' <small>' + nCh(groupCount('')) + '</small>';
     $('chanHint').textContent = 'Choose a category, or search for a channel above.';
     var h = '<div class="grid big">';
-    h += '<button class="card focusable" data-g="" style="background:#2b3a6b"><span class="ico">' + (curList.radio ? '📻' : curList.vod ? (curList.icon || '🎬') : '📺') + '</span><span class="nm">' + (curList.vod ? 'Show all, newest first' : 'Show all') + '</span><span class="ct"></span></button>';
+    if (!curList.autonext) // classic dramas: each drama has its own episodes in order, no mixed list
+      h += '<button class="card focusable" data-g="" style="background:#2b3a6b"><span class="ico">' + (curList.radio ? '📻' : curList.vod ? (curList.icon || '🎬') : '📺') + '</span><span class="nm">' + (curList.vod ? 'Show all, newest first' : 'Show all') + '</span><span class="ct"></span></button>';
     for (var i = 0; i < groups.length; i++) {
       var g = groups[i];
-      var gico = curList.thumbs && curList.thumbs[g] ? '<img class="gthumb" alt="" src="' + esc(curList.thumbs[g]) + '">' : (GROUP_ICONS[g] || (curList.vod ? (curList.icon || '📺') : '📺'));
+      var gico = curList.thumbs && curList.thumbs[g] ? '<img class="gthumb" alt="" onerror="this.style.display=\'none\'" src="' + esc(curList.thumbs[g]) + '">' : (GROUP_ICONS[g] || (curList.vod ? (curList.icon || '📺') : '📺'));
       h += '<button class="card focusable" data-g="' + esc(g) + '" style="background:' + COLORS[i % COLORS.length] + '"><span class="ico">' + gico + '</span><span class="nm">' + esc(g) + '</span><span class="ct"></span></button>';
     }
     $('chanBody').innerHTML = h + '</div>';
@@ -1331,7 +1333,7 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
       if (!ytPlaying) { ytPlaying = true; clearTimeout(pTimer); msg(''); miniInfo('playing'); var ch = pList[pIdx]; if (ch) { last = slim(ch); save('last', last); setStatus(ch, true, 0); } }
       setPlayIcon(true);
     } else if (stt === 2) setPlayIcon(false);
-    else if (stt === 0 && pOpts.autonext && isVideo(pList[pIdx]) && pIdx + 1 < pList.length) playIndex(pIdx + 1);
+    else if (stt === 0 && ytPlaying && pOpts.autonext && isVideo(pList[pIdx]) && pIdx + 1 < pList.length) { ytPlaying = false; toast('Next episode…'); playIndex(pIdx + 1); }
   });
   function setPlayIcon(playing) { $('cPlay').textContent = playing ? '⏸' : '▶'; }
   function stopVideo() {
@@ -1596,12 +1598,16 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
     setTimeout(function () {
       var f = focusables(root);
       var pick = null;
-      for (var i = 0; i < f.length; i++) if (f[i].tagName !== 'INPUT' && f[i].id !== 'chanBack' && f[i].id !== 'updCheck' && f[i].id !== 'wxBtn') { pick = f[i]; break; }
+      for (var i = 0; i < f.length; i++) if (f[i].tagName !== 'INPUT' && f[i].id !== 'chanBack' && f[i].id !== 'hubBack' && f[i].id !== 'updCheck' && f[i].id !== 'wxBtn') { pick = f[i]; break; }
       if (pick || f[0]) (pick || f[0]).focus();
     }, 30);
   }
   function moveFocus(dir) {
     var cur0 = document.activeElement;
+    if (screen === 'home' && dir === 'down' && cur0 && cur0.closest && cur0.closest('#liveBox,#continueBox,#updateBox')) {
+      var all = focusables(), at = all.indexOf(cur0); // wide bars: down goes to the next thing on the left (Live TV), not the middle
+      if (at >= 0 && at + 1 < all.length) { all[at + 1].focus(); all[at + 1].scrollIntoView({ block: 'nearest' }); return; }
+    }
     if (PAGED && screen === 'chan' && cur0 && cur0.classList && cur0.classList.contains('tile') && (dir === 'down' || dir === 'up')) {
       var tc = tileColumn(cur0);
       if (tc !== -1) {
