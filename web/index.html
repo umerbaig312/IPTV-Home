@@ -51,6 +51,11 @@ h2{font-size:24px;margin:28px 0 12px;color:#cfd7f0}
 .q{position:absolute;top:6px;left:8px;font-size:13px;font-weight:bold;padding:2px 6px;border-radius:6px;background:#2f6bff;color:#fff;letter-spacing:.5px}
 .q.fhd{background:#e0a800;color:#111}
 .q:empty{display:none}
+.badges{position:absolute;top:6px;left:8px;display:flex;flex-wrap:wrap;align-items:center;max-width:calc(100% - 46px);z-index:1}
+.badges .q{position:absolute;top:66px;left:0;margin:0}   /* HD / YouTube label sits in the bottom-left corner of the logo */
+.tile.vid .badges .q{position:static;margin:0 0 0 6px}
+@media (max-width:600px){.badges .q{top:46px}}
+.tile .badges .num{font-size:16px;font-weight:800;line-height:1;background:rgba(10,11,15,.82);color:#fff;padding:3px 8px;border-radius:8px;letter-spacing:.3px}
 .tile .dot{position:absolute;bottom:8px;right:9px;width:10px;height:10px;border-radius:50%;background:#55607f;animation:blink 1.2s ease-in-out infinite}
 .tile.ok .dot{background:#2ecc71;animation:none}
 .tile.bad{opacity:.35}
@@ -482,7 +487,7 @@ body{background:radial-gradient(1100px 520px at 50% -18%,#171a22 0%,rgba(23,26,3
     var out = [];
     (feeds.items || []).forEach(function (v) {
       if (v.group !== kind) return;
-      out.push({ name: v.title, sub: v.ch, url: 'ytv:' + v.id, logo: 'https://i.ytimg.com/vi/' + v.id + '/mqdefault.jpg', ua: '', ref: '', q: 0, group: v.ch });
+      out.push({ name: v.title, sub: v.ch, url: 'ytv:' + v.id, logo: 'https://i.ytimg.com/vi/' + v.id + '/mqdefault.jpg', ua: '', ref: '', q: 0, group: v.ch, vk: kind });
     });
     return out;
   }
@@ -561,14 +566,37 @@ body{background:radial-gradient(1100px 520px at 50% -18%,#171a22 0%,rgba(23,26,3
     if (isFav(ch)) { favs = favs.filter(function (f) { return f.url !== ch.url; }); toast('Removed from Favourites'); }
     else { favs.push(slim(ch)); toast('⭐ Added to Favourites'); }
     save('favs', favs);
+    favVersion++;
   }
-  // My Channels is a snapshot of the favourites; redraw it whenever a favourite changes
+  // My Channels: every favourite goes into a section by itself (News, Radio, Movies, Songs…)
+  var FAV_ORDER = ['News', 'Entertainment', 'Dramas', 'Sports', 'Movies', 'Music', 'Songs', 'Radio', 'Religious', 'Kids', 'Cooking', 'Knowledge', 'Other'];
+  var FAV_MAP = { News: 'News', Entertainment: 'Entertainment', Series: 'Entertainment', Comedy: 'Entertainment', General: 'Entertainment', Classic: 'Entertainment', Family: 'Entertainment', Lifestyle: 'Entertainment', Interactive: 'Entertainment', Relax: 'Entertainment',
+    Sports: 'Sports', Outdoor: 'Sports', Movies: 'Movies', Music: 'Music', Religious: 'Religious', Kids: 'Kids', Animation: 'Kids', Cooking: 'Cooking',
+    Documentary: 'Knowledge', Education: 'Knowledge', Science: 'Knowledge', Culture: 'Knowledge', Travel: 'Knowledge', Business: 'Knowledge', Weather: 'Knowledge', Legislative: 'Knowledge', Auto: 'Knowledge' };
+  function favSection(ch) {
+    if (isRadio(ch)) return (ch.group === 'Purane Gaane' || ch.info === 'Purane Gaane') ? 'Songs' : 'Radio';
+    if (isVideo(ch)) return ch.vk === 'Cooking' ? 'Cooking' : ch.vk === 'Sports' ? 'Sports' : 'Dramas';
+    return FAV_MAP[ch.group] || 'Other';
+  }
+  function mineChannels() { // copies, so the saved favourites keep their own category
+    return favs.map(function (f) {
+      var c = {}; for (var k in f) c[k] = f[k];
+      c.group = favSection(f);
+      return c;
+    });
+  }
+  var favVersion = 0, mineVersion = 0;
+  // redraw My Channels when a favourite changed (stays in the same section, same place)
   function refreshMine() {
-    if (curList && curList.id === 'mine' && screen === 'chan') openList(curList);
+    if (!(curList && curList.id === 'mine' && screen === 'chan') || favVersion === mineVersion) return;
+    var tiles = $('chanGrid') ? $('chanGrid').querySelectorAll('.tile') : [];
+    var fi = Array.prototype.indexOf.call(tiles, document.activeElement);
+    openList(curList, { group: curGroup, focusIndex: fi >= 0 ? fi : null });
   }
   function slim(ch) {
     var o = { name: ch.name, url: ch.url, logo: ch.logo || '', ua: ch.ua || '', ref: ch.ref || '', q: ch.q || 0, group: ch.group || '' };
     if (ch.sub) o.sub = ch.sub;
+    if (ch.vk) o.vk = ch.vk;
     if (ch.kind) { o.kind = ch.kind; o.hls = ch.hls || 0; o.cc = ch.cc || ''; o.info = ch.info || ''; }
     return o;
   }
@@ -900,7 +928,7 @@ body{background:radial-gradient(1100px 520px at 50% -18%,#171a22 0%,rgba(23,26,3
     var thumbs = {};
     var list = (feeds.classics || []).map(function (c) {
       if (!thumbs[c.drama]) thumbs[c.drama] = 'https://i.ytimg.com/vi/' + c.id + '/mqdefault.jpg';
-      return { name: c.drama + ' · Episode ' + c.ep, sub: c.ch, url: 'ytv:' + c.id, logo: 'https://i.ytimg.com/vi/' + c.id + '/mqdefault.jpg', ua: '', ref: '', q: 0, group: c.drama };
+      return { name: c.drama + ' · Episode ' + c.ep, sub: c.ch, url: 'ytv:' + c.id, logo: 'https://i.ytimg.com/vi/' + c.id + '/mqdefault.jpg', ua: '', ref: '', q: 0, group: c.drama, vk: 'Dramas' };
     });
     openList({ id: 'classic', vod: 'Classic', icon: '📼', name: 'Classic PTV dramas', url: 'vod:classic', autonext: true, thumbs: thumbs,
       loader: function () { return list.length ? Promise.resolve(list) : Promise.reject(new Error('not yet')); } });
@@ -912,7 +940,7 @@ body{background:radial-gradient(1100px 520px at 50% -18%,#171a22 0%,rgba(23,26,3
       return;
     }
     returnHub = null;
-    openList({ id: 'mine', icon: '⭐', name: 'My Channels', url: 'mine:', loader: function () { return Promise.resolve(favs.slice()); } });
+    openList({ id: 'mine', icon: '⭐', name: 'My Channels', url: 'mine:', nocache: true, order: FAV_ORDER, loader: function () { return Promise.resolve(mineChannels()); } });
   }
   function openSportsChannels() {
     var pk = null; lists.forEach(function (L) { if (L.id === 'pk') pk = L; });
@@ -934,12 +962,13 @@ body{background:radial-gradient(1100px 520px at 50% -18%,#171a22 0%,rgba(23,26,3
 
   // ---------- CHANNEL LIST ----------
   var curList = null, curChannels = [], shown = [], shownN = 0, curGroup = null, groups = null;
-  var GROUP_ICONS = { 'Dramas': '🎭', 'Talk': '🎙️', 'Bollywood & Filmi': '🎬', 'Ghazal & Classical': '🎻', 'Oldies': '📻', 'Pop & Hits': '🎵', 'Rock': '🎸', 'Jazz & Blues': '🎷', 'Folk & Regional': '🌾', 'More stations': '📻', News: '📰', Sports: '⚽', Movies: '🎬', Music: '🎵', Kids: '🧸', Religious: '🕌', Entertainment: '🎭', Documentary: '🦁', Cooking: '🍳', Animation: '🐭', Business: '💼', Comedy: '😂', Culture: '🎨', Education: '📚', Family: '👪', General: '📺', Lifestyle: '🌿', Travel: '✈️', Weather: '🌦️', Science: '🔬', Series: '🎞️', Classic: '🎩', Auto: '🚗', Outdoor: '🏕️', Legislative: '🏛️', Shop: '🛍️', Relax: '🌙', Interactive: '🎮', Other: '📺' };
+  var GROUP_ICONS = { 'Songs': '🎶', 'Radio': '📻', 'Knowledge': '🔬', 'Dramas': '📼', 'Talk': '🎙️', 'Bollywood & Filmi': '🎬', 'Ghazal & Classical': '🎻', 'Oldies': '📻', 'Pop & Hits': '🎵', 'Rock': '🎸', 'Jazz & Blues': '🎷', 'Folk & Regional': '🌾', 'More stations': '📻', News: '📰', Sports: '⚽', Movies: '🎬', Music: '🎵', Kids: '🧸', Religious: '🕌', Entertainment: '🎭', Documentary: '🦁', Cooking: '🍳', Animation: '🐭', Business: '💼', Comedy: '😂', Culture: '🎨', Education: '📚', Family: '👪', General: '📺', Lifestyle: '🌿', Travel: '✈️', Weather: '🌦️', Science: '🔬', Series: '🎞️', Classic: '🎩', Auto: '🚗', Outdoor: '🏕️', Legislative: '🏛️', Shop: '🛍️', Relax: '🌙', Interactive: '🎮', Other: '📺' };
   var PAGE = 120;
   // On the TV, long lists are shown in pages so the TV never holds more than PAGE_TV tiles
   // (adding thousands of tiles made small TVs slow and freeze).
   var PAGED = PLATFORM === 'android', PAGE_TV = 48, page = 0;
-  function openList(L) {
+  function openList(L, opts) {
+    opts = opts || {};
     curList = L; curChannels = []; curGroup = null; groups = null; radioMode = !!L.radio;
     $('search').placeholder = L.radio ? '🔍 Search station…' : L.vod ? '🔍 Search drama, recipe…' : '🔍 Search channel…';
     $('chanTitle').innerHTML = iconHtml(L) + ' ' + esc(L.name);
@@ -950,7 +979,7 @@ body{background:radial-gradient(1100px 520px at 50% -18%,#171a22 0%,rgba(23,26,3
     var loading = L.loader
       ? L.loader().then(function (ch) {
           if (!ch.length) throw new Error('empty');
-          var j = JSON.stringify(ch); if (j.length < 600000) save(cacheKey, ch);
+          if (!L.nocache) { var j = JSON.stringify(ch); if (j.length < 600000) save(cacheKey, ch); }
           return ch;
         })
       : fetchText(L.url).then(function (txt) {
@@ -960,11 +989,13 @@ body{background:radial-gradient(1100px 520px at 50% -18%,#171a22 0%,rgba(23,26,3
           return ch;
         });
     loading.catch(function () {
+      if (L.nocache) throw new Error('fail'); // My Channels is always the live list, never an old copy
       var c = load(cacheKey, null);
       if (c) { toast('Showing saved list (could not refresh)'); return L.loader ? c : parseM3U(c); }
       throw new Error('fail');
     }).then(function (ch) {
       if (curList !== L) return;
+      if (L.id === 'mine') mineVersion = favVersion;
       if (canYT) {
         if (L.id === 'pk') ch = YT_PK.concat(ch);
         else if (L.id === 'in') ch = YT_IN.concat(ch);
@@ -982,15 +1013,19 @@ body{background:radial-gradient(1100px 520px at 50% -18%,#171a22 0%,rgba(23,26,3
         if (!gmap[g]) { gmap[g] = 0; order.push(g); } gmap[g]++;
       }
       var lastOnes = { 'Other': 1, 'More stations': 1 };
-      var firstOnes = L.vod ? [] : ['News', 'Entertainment', 'Sports', 'Cooking', 'Religious'];
+      var firstOnes = L.order || (L.vod ? [] : ['News', 'Entertainment', 'Sports', 'Cooking', 'Religious']);
       order.sort(function (a, b) {
         var fa = firstOnes.indexOf(a), fb = firstOnes.indexOf(b);
         if (fa >= 0 || fb >= 0) return (fa < 0 ? 99 : fa) - (fb < 0 ? 99 : fb);
         return lastOnes[a] && !lastOnes[b] ? 1 : lastOnes[b] && !lastOnes[a] ? -1 : gmap[b] - gmap[a];
       });
       enqueue(ch, true); // start checking the whole list in the background
-      if (order.length > 1) { groups = order; renderGroups(); } else renderChannels(ch);
-      focusFirst();
+      if (order.length > 1) {
+        groups = order;
+        if (opts.group === '*' || (opts.group && gmap[opts.group])) { curGroup = opts.group; renderChannels(groupChannels()); } else renderGroups();
+      } else renderChannels(ch);
+      var tl = opts.focusIndex != null && $('chanGrid') ? $('chanGrid').querySelectorAll('.tile') : [];
+      if (tl.length) tl[Math.min(opts.focusIndex, tl.length - 1)].focus(); else focusFirst();
     }).catch(function () {
       if (curList !== L) return;
       if (L.id === 'mine') { $('chanBody').innerHTML = '<div class="status">⭐ No favourites now.<br>Hold OK on a channel to add it here.</div>'; focusFirst(); return; }
@@ -1173,7 +1208,7 @@ body{background:radial-gradient(1100px 520px at 50% -18%,#171a22 0%,rgba(23,26,3
         var letter = esc((ch.name || '?').charAt(0).toUpperCase());
         b.innerHTML = '<div class="logo">' + (ch.logo ? '<img loading="lazy" referrerpolicy="no-referrer" alt="" src="' + esc(ch.logo) + '">' : '<span class="ltr">' + letter + '</span>') + '</div>' +
           '<div class="nm">' + esc(ch.name) + '</div>' + (ch.sub ? '<div class="sub">' + esc(ch.sub) + '</div>' : '') + '<span class="star' + (isFav(ch) ? '' : ' off') + '">' + (isFav(ch) ? '★' : '☆') + '</span>' +
-          '<span class="q"></span>' + (canCheck ? '<span class="dot"></span>' : '');
+          '<span class="badges"><span class="num">' + (idx + 1) + '</span><span class="q"></span></span>' + (canCheck ? '<span class="dot"></span>' : '');
         tileMap[ch.url] = b; b._ch = ch;
         updateTile(b, ch);
         var img = b.querySelector('img');
